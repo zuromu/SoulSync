@@ -137,3 +137,44 @@ def test_a_row_dismissed_under_the_old_fingerprint_stays_dismissed(tmp_path):
                      ('{"target": "flac", "dedup_file": {"size": 1}, "_dedup_fingerprint": "old"}',))
         conn.commit()
     assert _create(worker, song, {"target": "flac", "dedup_file": {"size": 2}}) is False
+
+
+def test_a_dismissed_acoustid_mismatch_survives_new_lookup_details(tmp_path):
+    """The AcoustID lookup's matched recording, score and similarity change
+    between scans for the same wrong file. They are lookup results, not a new
+    problem, so they must not undo a dismissal (#2853)."""
+    database = MusicDatabase(str(tmp_path / "acoustid.sqlite"))
+    worker = RepairWorker(database)
+    song = tmp_path / "song.flac"
+    song.write_bytes(b"audio")
+
+    def create(**lookup):
+        details = {
+            "expected_title": "Dune", "expected_artist": "Frank Herbert",
+            "acoustid_title": "Dune Messiah", "acoustid_artist": "Frank Herbert",
+            "fingerprint_score": 0.91, "title_similarity": 0.42,
+            "artist_similarity": 0.99, "ambiguous": False,
+            "candidates": ['"Dune Messiah" by Frank Herbert'],
+            "candidates_detail": [{"title": "Dune Messiah", "artist": "Frank Herbert"}],
+            "library_v2": {"track_id": 7, "album_id": 3},
+            **lookup,
+        }
+        return worker._create_finding(
+            job_id="acoustid_scan", finding_type="acoustid_mismatch",
+            severity="warning", entity_type="track", entity_id="lib2:7",
+            file_path=str(song), title="Wrong download", description="test",
+            details=details)
+
+    assert create() is True
+    _dismiss_all(database)
+
+    # same file and expected track, a later lookup named another recording
+    assert create(
+        acoustid_title="Dune (1984)", acoustid_artist="Someone Else",
+        fingerprint_score=0.77, title_similarity=0.31, artist_similarity=0.12,
+        ambiguous=True, candidates=['"Dune (1984)" by Someone Else'],
+        candidates_detail=[{"title": "Dune (1984)", "artist": "Someone Else"}],
+    ) is False
+
+    # a different expected track is a different problem
+    assert create(expected_title="Children of Dune") is True

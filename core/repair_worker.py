@@ -607,10 +607,24 @@ _VOLATILE_FINDING_KEYS = frozenset({
     '_dedup_fingerprint', '_file_identity',
 })
 
+# Per-type lookup results that change between runs for the same problem, on
+# top of the keys above. An AcoustID mismatch's identity is the file and the
+# expected track (#2853): the recording one lookup happened to name, its score
+# and the title/artist similarity are results, and a later scan can return
+# different ones for the very same wrong file.
+_TYPE_VOLATILE_FINDING_KEYS = {
+    'acoustid_mismatch': frozenset({
+        'acoustid_title', 'acoustid_artist', 'fingerprint_score',
+        'title_similarity', 'artist_similarity', 'candidates',
+        'candidates_detail', 'ambiguous',
+    }),
+}
 
-def _stable_finding_payload(details) -> dict:
+
+def _stable_finding_payload(details, finding_type: Optional[str] = None) -> dict:
     """the fields of a finding's details that say what the problem is."""
-    return {k: v for k, v in dict(details or {}).items() if k not in _VOLATILE_FINDING_KEYS}
+    skip = _VOLATILE_FINDING_KEYS | _TYPE_VOLATILE_FINDING_KEYS.get(finding_type, frozenset())
+    return {k: v for k, v in dict(details or {}).items() if k not in skip}
 
 
 
@@ -2652,7 +2666,7 @@ class RepairWorker:
             # not a new problem: hashing it brought dismissed findings back
             # after any tag write or enrichment pass. 3.6.1 never did.
             full_payload = dict(enriched_details)
-            fingerprint_payload = _stable_finding_payload(enriched_details)
+            fingerprint_payload = _stable_finding_payload(enriched_details, finding_type)
             if finding_type == 'native_duplicate_releases' and enriched_details.get('pair_key'):
                 # One release pair is one decision; its catalogue rows change
                 # in the background and must not undo a dismissal.
@@ -2705,8 +2719,8 @@ class RepairWorker:
                 identity counts only when the stored row recorded one."""
                 if finding_type == 'native_duplicate_releases' and enriched_details.get('pair_key'):
                     return old.get('pair_key') == enriched_details.get('pair_key')
-                mine = _stable_finding_payload(enriched_details)
-                theirs = _stable_finding_payload(old)
+                mine = _stable_finding_payload(enriched_details, finding_type)
+                theirs = _stable_finding_payload(old, finding_type)
                 if finding_type == 'expired_download':
                     # G08-3: its catalogue links were wrong (a history id read
                     # as a track id); a dismissal made under them still holds
