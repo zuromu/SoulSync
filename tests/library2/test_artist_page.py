@@ -210,3 +210,22 @@ def test_a_release_held_three_ways_is_one_release_on_the_page(tmp_path):
     assert by_id[missing]['release_lead_id'] == missing
     # the entry behind the owned copies is not a release left to discover
     assert result['discography_count'] == 1
+
+
+def test_artist_list_reads_in_a_shared_scope_when_an_own_library_exists(tmp_path, monkeypatch):
+    # #2854: the collection counts are a CTE graph with diamond references.
+    # Spliced into the page query under a scope whose ownership and visibility
+    # predicates are subqueries themselves, SQLite expanded it past
+    # SQLITE_LIMIT_EXPR_DEPTH and the whole artists page failed with
+    # "VIEWs and/or subqueries nested too deep".
+    from core.library2.queries import list_artists
+    from core.library_scope import library_scope
+    monkeypatch.setattr('core.library_scope.any_own_library_exists', lambda: True)
+    db = MusicDatabase(str(tmp_path / 'm.db'))
+    with db._get_connection() as conn:
+        lib2_seed.track(conn, 'Artist', 'Owned', 'Song', credit='Artist')
+        conn.commit()
+        with library_scope('shared'):
+            rows, total = list_artists(conn, include_size=False)
+    assert total == 1
+    assert [row['name'] for row in rows] == ['Artist']

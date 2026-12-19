@@ -721,12 +721,47 @@ def read_artist_page(conn, *, search: str = "", sort: str = "name", monitored: s
     if collection:
         # #2106: the cards' numbers, by the one rule the kept pass also reads
         from .artist_completeness import _scope_parts, rule_ctes
-        collection_cte = "," + rule_ctes("canonical_members", _scope_parts())
+        # #2854: the rule is a CTE graph with diamond references, and SQLite
+        # expands every path of it while parsing. Spliced into the page query
+        # under a scope whose ownership and visibility predicates are
+        # subqueries themselves (an install with an own library), the expansion
+        # ran past SQLITE_LIMIT_EXPR_DEPTH and the whole artists page failed
+        # with "VIEWs and/or subqueries nested too deep". Computing it once for
+        # this page into a temp table keeps it out of the page statement, the
+        # same shape as lib2_artist_page_members above.
+        if ordered_ids is not None:
+            page_ids = ordered_ids[offset:offset + limit]
+        else:
+            page_ids = [int(row[0]) for row in conn.execute(
+                f"SELECT a.id FROM lib2_artists a {page_join} {where}"
+                f" ORDER BY {page_order} LIMIT :limit OFFSET :offset",
+                {**params, "limit": limit, "offset": offset})]
+        conn.execute("DROP TABLE IF EXISTS temp.lib2_artist_page_completeness")
+        conn.execute(
+            "CREATE TEMP TABLE lib2_artist_page_completeness ("
+            " artist_id INTEGER PRIMARY KEY, total INTEGER, present INTEGER,"
+            " unverified_albums INTEGER, incomplete_albums INTEGER, watched INTEGER)")
+        conn.execute(
+            f"""
+            INSERT INTO temp.lib2_artist_page_completeness
+            WITH canonical_members AS MATERIALIZED (
+                SELECT member.id AS member_id,
+                       COALESCE(member.canonical_artist_id, member.id) AS canonical_id
+                  FROM lib2_artists member
+                 WHERE COALESCE(member.canonical_artist_id, member.id)
+                       IN (SELECT value FROM json_each(:page_ids))
+            ),
+            {rule_ctes("canonical_members", _scope_parts())}
+            SELECT artist_id, total, present, unverified_albums, incomplete_albums, watched
+              FROM cc_completeness""",
+            {"page_ids": json.dumps(page_ids)})
+        collection_cte = ""
         counts_select = ("COALESCE(cc.unverified_albums, 0) AS unverified_albums,"
                          " COALESCE(cc.total, 0) AS track_count,"
                          " COALESCE(cc.present, 0) AS track_files_present,"
                          " COALESCE(cc.watched, 0) AS completeness_watched")
-        counts_join = "LEFT JOIN cc_completeness cc ON cc.artist_id=a.id"
+        counts_join = ("LEFT JOIN temp.lib2_artist_page_completeness cc"
+                       " ON cc.artist_id=a.id")
     else:
         collection_cte = ""
         counts_select = ("COALESCE(als.unverified_albums, 0) AS unverified_albums,"
