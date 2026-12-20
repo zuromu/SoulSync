@@ -12,6 +12,10 @@ import type { Draft, Environment, OpenOptions, StepId } from './types';
 import { emptyDraft, visibleSteps } from './plan';
 
 const DRAFT_KEY = 'soulsync:onboarding-draft';
+// What the open setup tab has typed, secrets included. sessionStorage is per
+// tab and dies with it, so a reload keeps the wizard's values while the saved
+// draft that outlives the tab stays secret-free.
+const TAB_DRAFT_KEY = 'soulsync:onboarding-tab-draft';
 
 type Pretend = NonNullable<OpenOptions['pretend']>;
 
@@ -67,7 +71,8 @@ export function stripSecrets(d: Draft): Draft {
 
 function loadSaved(): { draft: Draft; step: StepId } | null {
   try {
-    const raw = window.localStorage.getItem(DRAFT_KEY);
+    const raw =
+      window.sessionStorage.getItem(TAB_DRAFT_KEY) ?? window.localStorage.getItem(DRAFT_KEY);
     if (!raw) return null;
     const saved = JSON.parse(raw) as { draft?: Draft; step?: StepId };
     if (!saved?.draft) return null;
@@ -98,11 +103,21 @@ function persist(state: Pick<OnboardingState, 'preview' | 'draft' | 'step'>) {
   } catch {
     // private window, the flow still works without the copy
   }
+  try {
+    // The tab's own copy keeps the secrets so a reload does not clear them.
+    window.sessionStorage.setItem(
+      TAB_DRAFT_KEY,
+      JSON.stringify({ draft: state.draft, step: state.step }),
+    );
+  } catch {
+    // private window, the flow still works without the copy
+  }
 }
 
 export function forgetSavedDraft() {
   try {
     window.localStorage.removeItem(DRAFT_KEY);
+    window.sessionStorage.removeItem(TAB_DRAFT_KEY);
   } catch {
     // nothing saved to forget
   }

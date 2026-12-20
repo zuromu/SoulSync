@@ -89,6 +89,28 @@ describe('the saved draft', () => {
     expect(useOnboarding.getState().draft.account.name).toBe('Real');
   });
 
+  it('a reload in the same tab brings the entered secrets back', () => {
+    act(() => useOnboarding.getState().begin({}));
+    act(() =>
+      useOnboarding.getState().update((d) => {
+        d.account.pin = '1234';
+        d.server.token = 'plex-token';
+      }),
+    );
+    act(() => useOnboarding.getState().go('server'));
+
+    // A reload starts the store from scratch, then the shell opens the wizard
+    // again with what the tab had saved.
+    act(() => useOnboarding.setState({ open: false, step: 'welcome', draft: emptyDraft() }));
+    act(() => useOnboarding.getState().begin({}));
+
+    expect(useOnboarding.getState().step).toBe('server');
+    expect(useOnboarding.getState().draft.account.pin).toBe('1234');
+    expect(useOnboarding.getState().draft.server.token).toBe('plex-token');
+    // the copy that outlives the tab still holds no secret
+    expect(localStorage.getItem(DRAFT_KEY)).not.toContain('plex-token');
+  });
+
   it('the preview starts clean even with a saved real draft', () => {
     act(() => useOnboarding.getState().begin({}));
     act(() => useOnboarding.getState().update((d) => void (d.account.name = 'Real')));
