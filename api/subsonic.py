@@ -1894,8 +1894,25 @@ def _playlist_songs(ctx, p) -> List[Dict[str, Any]]:
             continue
         otf = OTF.register_track(ctx.db, **kw)
         lib_ids = OTF.lookup_library_ids(ctx.conn, kw["artist"], kw["album"])
-        out[i] = OTF.to_subsonic_song(otf, library_ids=lib_ids)
+        out[i] = _known_catalogue_album(ctx, otf, OTF.to_subsonic_song(otf, library_ids=lib_ids))
     return [s for s in out if s is not None]
+
+
+def _known_catalogue_album(ctx, otf: Dict[str, Any], song: Dict[str, Any]) -> Dict[str, Any]:
+    """the catalogue album a search or an album page already linked this
+    song to (#2574): a playlist lists the same song, so it links the same
+    way. read only, no lookup per entry"""
+    if song.get("albumId") or not otf.get("ext_album_id") or not _catalogue_on(ctx):
+        return song
+    try:
+        album = _catalogue_album(ctx, int(otf["ext_album_id"]))[1]
+    except R.SubsonicError:
+        return song
+    keep = song.get("artistId")
+    _in_album(song, album)
+    if keep:
+        song["artistId"] = keep     # the library's artist when it has one
+    return song
 
 
 def _playlist_rows_otf(ctx, p, rows: List[Dict[str, Any]]) -> List[Optional[Dict[str, Any]]]:
@@ -2526,15 +2543,33 @@ def _interleave_radio(owned: List[Dict[str, Any]], unowned: List[Dict[str, Any]]
 
 
 def _similar_songs(ctx) -> List[Dict[str, Any]]:
+    from core.subsonic import catalogue as C
     from core.subsonic import on_the_fly as OTF
 
-    kind, n = L.parse_id(_required("id"), L.TRACK, L.ALBUM, L.ARTIST, L.OTF)
+    kind, n = L.parse_id(_required("id"), L.TRACK, L.ALBUM, L.ARTIST, L.OTF, C.XARTIST, C.XALBUM)
     count = _int("count", 50, 1, MAX_LIST)
     seed: Optional[int] = None
     seed_artist = ""
     seed_genres: List[str] = []
+    catalogue_artist = ""
 
-    if kind == L.OTF:
+    if kind in (C.XARTIST, C.XALBUM):
+        # an artist or album you don't own (#2564): nothing of yours to seed
+        # from, so the radio is the unowned blend for that artist
+        if not _catalogue_on(ctx):
+            raise R.not_found()
+        row = C.get(ctx.db, "artist" if kind == C.XARTIST else "album", n)
+        if not row:
+            raise R.not_found()
+        if kind == C.XARTIST:
+            seed_artist = str(row["name"] or "")
+            catalogue_artist = "%s-%s" % (C.XARTIST, n)
+        else:
+            seed_artist = str(row.get("artist_name") or "")
+            if row.get("artist_provider_id") and seed_artist:
+                arow = C.artist_for_provider_id(ctx.db, row["artist_provider_id"], seed_artist)
+                catalogue_artist = "%s-%s" % (C.XARTIST, arow["id"])
+    elif kind == L.OTF:
         otf = OTF.get_track(ctx.db, n)
         if not otf:
             raise R.not_found()
@@ -2592,7 +2627,7 @@ def _similar_songs(ctx) -> List[Dict[str, Any]]:
             for s in owned[:5]:
                 if s.get("genre"):
                     seed_genres.append(str(s["genre"]))
-    elif kind != L.OTF:
+    elif kind not in (L.OTF, C.XARTIST, C.XALBUM):
         raise R.not_found()
 
     if not _otf_on(ctx):
@@ -2612,6 +2647,9 @@ def _similar_songs(ctx) -> List[Dict[str, Any]]:
         limit=unowned_limit,
         owned_pairs=owned_pairs,
     )
+    if not unowned and catalogue_artist:
+        # nothing similar stored for them yet: their own popular songs
+        unowned = _catalogue_top_songs(ctx, catalogue_artist, "", count, set())
     return _interleave_radio(owned, unowned, count)
 
 
@@ -2755,6 +2793,8 @@ def _catalogue_top_songs(ctx, artist_id: str, name: str, count: int, skip: set) 
                 ctx.db, title=t["title"], artist=t["artist"], album=t.get("album") or "",
                 duration_ms=t.get("duration_ms") or 0, provider=C.PROVIDER,
                 provider_id=t.get("provider_id") or None, cover_url=t.get("image_url"),
+                # deezer's top songs carry no date; the album's when it is known
+                release_year=(ext or {}).get("release_date"),
                 artists=t.get("artists"),     # every artist, for a promote (#2497)
                 ext_album_id=int(ext["id"]) if ext else None)
             song = OTF.to_subsonic_song(otf)

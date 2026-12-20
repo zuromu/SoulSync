@@ -398,6 +398,10 @@ def register_track(
                 created_at = MAX(subsonic_otf_tracks.created_at, excluded.created_at),
                 cover_url = COALESCE(NULLIF(subsonic_otf_tracks.cover_url, ''), excluded.cover_url),
                 release_year = COALESCE(subsonic_otf_tracks.release_year, excluded.release_year),
+                -- a song first listed without its place (top songs) takes it
+                -- from the album that lists it later
+                track_number = COALESCE(subsonic_otf_tracks.track_number, excluded.track_number),
+                disc_number = COALESCE(subsonic_otf_tracks.disc_number, excluded.disc_number),
                 provider = COALESCE(subsonic_otf_tracks.provider, excluded.provider),
                 provider_id = COALESCE(subsonic_otf_tracks.provider_id, excluded.provider_id),
                 artists = COALESCE(NULLIF(subsonic_otf_tracks.artists, ''), excluded.artists),
