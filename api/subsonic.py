@@ -989,6 +989,21 @@ def _search_catalogue(ctx, artist_list: List[Dict[str, Any]], album_list: List[D
     owned_artists = {C._norm(m.get("name")) for m in snap.artists.values()}
     owned_albums = {(C._norm(a.artist), C._norm(a.title)) for a in snap.albums}
     listed = {a.get("id") for a in artist_list}
+    listed_albums = {a.get("id") for a in album_list}
+    artist_by_name = {C._norm(m.get("name")): aid for aid, m in snap.artists.items()}
+    album_by_key = {(C._norm(a.artist), C._norm(a.title)): a.id for a in snap.albums}
+
+    def owned_entry(kind: str, key: Any) -> Optional[Dict[str, Any]]:
+        # the library's own entry for a catalogue hit it has, unless the
+        # library's search already listed it: a query in another spelling of
+        # the name found deezer's hit, and dropping it left nothing (#2868)
+        if kind == "artist" and key in artist_by_name:
+            entry = ctx.lib.artist_id3(artist_by_name[key], snap=snap)
+            return None if entry["id"] in listed else entry
+        if kind == "album" and key in album_by_key:
+            entry = (ctx.lib.albums([album_by_key[key]]) or [None])[0]
+            return None if not entry or entry["id"] in listed_albums else entry
+        return None
 
     def library_artists(pids: List[str]) -> Dict[str, Dict[str, Any]]:
         # a deezer artist that is a library artist under another name
@@ -1008,7 +1023,8 @@ def _search_catalogue(ctx, artist_list: List[Dict[str, Any]], album_list: List[D
 
     return C.search(ctx.db, _one("query", "") or "", artist_count=max(0, want_artists),
                     album_count=max(0, want_albums), owned_artists=owned_artists,
-                    owned_albums=owned_albums, library_artists=library_artists)
+                    owned_albums=owned_albums, library_artists=library_artists,
+                    owned_entry=owned_entry)
 
 
 @method("search3")
