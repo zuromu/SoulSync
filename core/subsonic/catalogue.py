@@ -399,10 +399,10 @@ def search(db, query: str, *, artist_count: int, album_count: int,
     if len(q) < 2 or (artist_count <= 0 and album_count <= 0):
         return [], []
     artists_raw = _cached(("artists", _norm(q), artist_count),
-                          lambda: _client().search_artists(q, limit=min(25, artist_count + 5)), []) \
+                          lambda: _client().search_artists(q, limit=min(100, artist_count + 5)), []) \
         if artist_count > 0 else []
     albums_raw = _cached(("albums", _norm(q), album_count),
-                         lambda: _client().search_albums(q, limit=min(25, album_count + 5)), []) \
+                         lambda: _client().search_albums(q, limit=min(100, album_count + 5)), []) \
         if album_count > 0 else []
     artist_facts = [f for f in (_artist_facts(a) for a in artists_raw or []) if f]
     album_facts = [f for f in (_album_facts(al) for al in albums_raw or []) if f]

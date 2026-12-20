@@ -932,14 +932,26 @@ def _search_songs(ctx, songs: List[int]) -> List[Dict[str, Any]]:
     q = (_one("query", "") or "").strip()
     song_count = _int("songCount", 20, 0, MAX_LIST)
     song_offset = _int("songOffset", 0)
-    if not q or song_offset > 0 or len(owned) >= song_count:
+    if not q or song_count <= 0:
         return owned
+    need = song_count - len(owned)
+    if need <= 0:
+        return owned
+    skip = 0
     owned_pairs = {(str(s.get("artist") or "").lower(), str(s.get("title") or "").lower()) for s in owned}
+    if song_offset > 0:
+        # the library's hits come first, so a page past the start skips the
+        # unowned ones earlier pages showed: as many as its offset minus the
+        # library's total. counted with the same library search (#2867)
+        lib_songs = ctx.lib.songs(ctx.lib.search(q, artist_count=0, artist_offset=0, album_count=0,
+                                                album_offset=0, song_count=MAX_LIST, song_offset=0)[2])
+        skip = max(0, song_offset - len(lib_songs))
+        owned_pairs = {(str(s.get("artist") or "").lower(), str(s.get("title") or "").lower()) for s in lib_songs}
     extra = OTF.search_unowned(
-        ctx.conn, ctx.db, q, limit=song_count - len(owned),
+        ctx.conn, ctx.db, q, limit=need + skip,
         owned_pairs=owned_pairs, external_search=_hooks.get("otf_search"),
         profile_id=ctx.profile_id,
-    )
+    )[skip:]
     if _catalogue_on(ctx):
         extra = [_link_catalogue_album(ctx, song) for song in extra]
     return owned + extra
@@ -974,15 +986,30 @@ def _link_catalogue_album(ctx, song: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _search_catalogue(ctx, artist_list: List[Dict[str, Any]], album_list: List[Dict[str, Any]]):
-    """#2564: the catalogue's artists and albums after the library's, on the
-    first page, never one the library has"""
+    """#2564: the catalogue's artists and albums after the library's, never
+    one the library has. #2867: a page past the first carries on where the
+    earlier ones stopped, the same way the songs do."""
     from core.subsonic import catalogue as C
     if not _catalogue_on(ctx):
         return [], []
-    if _int("artistOffset", 0) > 0 and _int("albumOffset", 0) > 0:
-        return [], []
-    want_artists = 0 if _int("artistOffset", 0) > 0 else _int("artistCount", 20, 0, MAX_LIST) - len(artist_list)
-    want_albums = 0 if _int("albumOffset", 0) > 0 else _int("albumCount", 20, 0, MAX_LIST) - len(album_list)
+    q = _one("query", "") or ""
+    if len(q.strip().strip('"')) < 2:
+        return [], []              # the catalogue's own search needs two characters
+    artist_offset = _int("artistOffset", 0)
+    album_offset = _int("albumOffset", 0)
+    want_artists = _int("artistCount", 20, 0, MAX_LIST) - len(artist_list)
+    want_albums = _int("albumCount", 20, 0, MAX_LIST) - len(album_list)
+    skip_artists = skip_albums = 0
+    if (artist_offset > 0 and want_artists > 0) or (album_offset > 0 and want_albums > 0):
+        # the catalogue comes after every library hit, so a page skips as many
+        # of its entries as its offset is past the library's total
+        lib_artists, lib_albums, _songs = ctx.lib.search(
+            q, artist_count=MAX_LIST, artist_offset=0, album_count=MAX_LIST,
+            album_offset=0, song_count=0, song_offset=0)
+        if artist_offset > 0 and want_artists > 0:
+            skip_artists = max(0, artist_offset - len(lib_artists))
+        if album_offset > 0 and want_albums > 0:
+            skip_albums = max(0, album_offset - len(lib_albums))
     if want_artists <= 0 and want_albums <= 0:
         return [], []
     snap = ctx.lib.snap()
@@ -1006,9 +1033,12 @@ def _search_catalogue(ctx, artist_list: List[Dict[str, Any]], album_list: List[D
                         "titles": {t for a, t in owned_albums if a == name}}
         return out
 
-    return C.search(ctx.db, _one("query", "") or "", artist_count=max(0, want_artists),
-                    album_count=max(0, want_albums), owned_artists=owned_artists,
-                    owned_albums=owned_albums, library_artists=library_artists)
+    more_artists, more_albums = C.search(
+        ctx.db, q, artist_count=max(0, want_artists) + skip_artists,
+        album_count=max(0, want_albums) + skip_albums, owned_artists=owned_artists,
+        owned_albums=owned_albums, library_artists=library_artists)
+    return (more_artists[skip_artists:][:max(0, want_artists)],
+            more_albums[skip_albums:][:max(0, want_albums)])
 
 
 @method("search3")

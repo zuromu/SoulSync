@@ -1236,14 +1236,18 @@ def default_otf_search(
                 client = get_client_for_source(src)
                 if client is None:
                     continue
-                items = search_kind(client, q, "tracks", src) or []
+                # room for the duplicates search_unowned drops, up to what
+                # the sources return in one page (#2867)
+                items = search_kind(client, q, "tracks", src, limit=min(50, limit + 10)) or []
             except Exception as exc:  # noqa: BLE001
                 logger.debug("otf catalogue search failed on %s: %s", src, exc)
                 continue
             if not items:
                 continue
             out: List[Dict[str, Any]] = []
-            for item in items[:limit]:
+            # no [:limit] here: search_unowned drops duplicates and stops at
+            # its own limit, a cut before that left pages short (#2867)
+            for item in items:
                 if not isinstance(item, dict):
                     continue
                 title = str(item.get("name") or item.get("title") or "").strip()

@@ -24,14 +24,19 @@ logger = logging.getLogger(__name__)
 
 
 def search_kind(client, query: str, kind: str, source_name: Optional[str] = None,
-                prefer_free: bool = False) -> list:
+                prefer_free: bool = False, limit: int = 10) -> list:
     """Search one result type from a metadata source and normalize it.
+
+    ``limit`` is how many the caller wants (default 10, the search page's
+    size); a Subsonic search page passes its own so a full page is not cut
+    to ten (#2867).
 
     Provider errors return ``[]`` — preserved behavior for direct callers.
     (Logging happens inside the raw worker before it re-raises.)
     """
     try:
-        return _search_kind_raw(client, query, kind, source_name=source_name, prefer_free=prefer_free)
+        return _search_kind_raw(client, query, kind, source_name=source_name, prefer_free=prefer_free,
+                                limit=limit)
     except ValueError:
         raise
     except Exception:
@@ -39,7 +44,7 @@ def search_kind(client, query: str, kind: str, source_name: Optional[str] = None
 
 
 def _search_kind_raw(client, query: str, kind: str, source_name: Optional[str] = None,
-                   prefer_free: bool = False) -> list:
+                   prefer_free: bool = False, limit: int = 10) -> list:
     """Search one result type from a metadata source and normalize it.
 
     Identical to :func:`search_kind` except provider exceptions propagate
@@ -57,7 +62,7 @@ def _search_kind_raw(client, query: str, kind: str, source_name: Optional[str] =
     if kind == "artists":
         artists = []
         try:
-            artist_objs = client.search_artists(query, limit=10, **extra)
+            artist_objs = client.search_artists(query, limit=limit, **extra)
             for artist in artist_objs:
                 artists.append({
                     "id": artist.id,
@@ -76,7 +81,7 @@ def _search_kind_raw(client, query: str, kind: str, source_name: Optional[str] =
     if kind == "albums":
         albums = []
         try:
-            album_objs = client.search_albums(query, limit=10, **extra)
+            album_objs = client.search_albums(query, limit=limit, **extra)
             for album in album_objs:
                 artist_name = ', '.join(album.artists) if album.artists else 'Unknown Artist'
                 albums.append({
@@ -110,7 +115,7 @@ def _search_kind_raw(client, query: str, kind: str, source_name: Optional[str] =
             # entirely; for a query that names an artist this also runs the
             # exact-title search (other sources: unchanged).
             from core.metadata.song_search import search_typed_query
-            track_objs = search_typed_query(client, query, limit=10, **extra)
+            track_objs = search_typed_query(client, query, limit=limit, **extra)
             for track in track_objs:
                 artist_name = ', '.join(track.artists) if track.artists else 'Unknown Artist'
                 tracks.append({
