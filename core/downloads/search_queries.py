@@ -10,6 +10,12 @@ from __future__ import annotations
 import re
 from typing import Any, List
 
+# slskd reads a word that starts with "-" as a word to EXCLUDE, so a title's
+# dashed subtitle ("メルト -MIKU EXPO ...") made every query carrying it search
+# for everything but that word (#2885). A lone " - " separator and a trailing
+# dash are not exclusion words and stay.
+_EXCLUSION_WORD = re.compile(r'(?<!\S)-+(?=\S)')
+
 
 def automatic_search_queries(matching_engine: Any, track: Any) -> List[str]:
     """The matching engine's smart queries, then the legacy fallbacks: the
@@ -53,6 +59,7 @@ def automatic_search_queries(matching_engine: Any, track: Any) -> List[str]:
     # sources and preserves the hybrid source order.
     unique, seen = [], set()
     for query in queries:
+        query = _EXCLUSION_WORD.sub('', query)
         if query and query.lower() not in seen:
             unique.append(query)
             seen.add(query.lower())
