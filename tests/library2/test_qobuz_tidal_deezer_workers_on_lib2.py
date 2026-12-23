@@ -281,6 +281,25 @@ class TestDeezer:
 
         assert _row(deezer, 'lib2_tracks')['bpm'] is None
 
+    def test_the_detail_fetch_stores_the_isrc(self, deezer):
+        """#2952: Deezer's track record carries an ISRC; the worker kept only
+        explicit, bpm and the contributors from it."""
+        deezer._update_track(1, {'id': 3}, {'id': 3, 'isrc': 'twu712404214'})
+
+        assert _row(deezer, 'lib2_tracks')['isrc'] == 'TWU712404214'
+
+    def test_an_existing_isrc_is_never_replaced(self, deezer):
+        """The same backfill rule as bpm and artwork: a file's or an import's
+        ISRC stays when Deezer points at another edition of the recording."""
+        conn = deezer.db._get_connection()
+        conn.execute("UPDATE lib2_tracks SET isrc='USUG12502747' WHERE id=1")
+        conn.commit()
+        conn.close()
+
+        deezer._update_track(1, {'id': 3}, {'id': 3, 'isrc': 'TWU712404214'})
+
+        assert _row(deezer, 'lib2_tracks')['isrc'] == 'USUG12502747'
+
 
 class TestNoBackfillOverwrites:
     @pytest.mark.parametrize("name", ["qobuz", "tidal", "deezer"])

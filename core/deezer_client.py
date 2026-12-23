@@ -1195,6 +1195,9 @@ class DeezerClient:
                 'duration_ms': item.get('duration', 0) * 1000,
                 'track_number': item.get('track_position', 0),
                 'disc_number': item.get('disk_number', 1),
+                # #2952: the album tracklist carries the ISRC too. Completeness
+                # fills a track's empty isrc from it (provider_adapters maps it).
+                'isrc': item.get('isrc'),
                 'explicit': item.get('explicit_lyrics', False),
                 'preview_url': item.get('preview'),
                 'uri': f"deezer:track:{item.get('id', '')}",

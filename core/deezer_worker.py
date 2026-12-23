@@ -642,6 +642,12 @@ class DeezerWorker:
         bpm = data.get('bpm') if full_data else None
         if bpm and bpm > 0:
             backfill['bpm'] = float(bpm)
+        # #2952: Deezer's track record carries an ISRC, and the library's isrc
+        # column is where the recording lookup and "play the best copy" read it.
+        # A backfill only fills an empty one, so a file or import isrc stays.
+        isrc = data.get('isrc')
+        if isinstance(isrc, str) and isrc.strip():
+            backfill['isrc'] = isrc.strip().upper()
         self._write('track', track_id, search_data.get('id'), backfill=backfill,
                     # every artist on the track; only the full record has them
                     credits=(full_data or {}).get('contributors'))
