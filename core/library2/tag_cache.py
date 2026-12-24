@@ -49,7 +49,7 @@ def normalized_tag_snapshot(file_tags: Dict[str, Any]) -> Dict[str, Any]:
             res[k] = file_tags[k]
     # what a re-tag writes and its verifier reads back (#2381): without them
     # in the snapshot an isrc, bpm or source id finding never closed
-    for k in ("isrc", "bpm"):
+    for k in ("isrc", "bpm", "style", "mood", "copyright"):
         if file_tags.get(k) not in (None, ""):
             res[k] = file_tags[k]
     # the provider ids, always, {} when the file has none: MBID Mismatch and
