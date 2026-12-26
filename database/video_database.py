@@ -10162,10 +10162,20 @@ class VideoDatabase:
                 "episodes": ep_list,
             })
 
-        total = len(eps)
-        owned_total = sum(1 for e in eps if e["has_file"])
-        watched_eps = (show["watched_episodes"] or 0) if watcher is None else \
-            sum(1 for e in eps if (e["play_count"] or 0) > 0)
+        # the show's own numbers leave the specials out: a complete show read as
+        # one with episodes missing (#3031). one that is nothing but specials
+        # counts those, there is nothing else to say about it
+        specials = [e for e in eps if e["season_number"] == 0]
+        counted = [e for e in eps if e["season_number"] != 0] or specials
+        extra = specials if counted is not specials else []
+        total = len(counted)
+        owned_total = sum(1 for e in counted if e["has_file"])
+        if watcher is None:
+            # the server's own count has the watched specials in it
+            watched_eps = max(0, (show["watched_episodes"] or 0)
+                              - sum(1 for e in extra if (e["play_count"] or 0) > 0))
+        else:
+            watched_eps = sum(1 for e in counted if (e["play_count"] or 0) > 0)
         return {
             "kind": "show", "id": show["id"], "title": show["title"], "year": show["year"],
             "sort_title": show["sort_title"],
@@ -10200,6 +10210,7 @@ class VideoDatabase:
             "monitored": bool(show["monitored"]),
             "season_count": len(out_seasons),
             "episode_total": total, "episode_owned": owned_total,
+            "special_total": len(extra), "special_owned": sum(1 for e in extra if e["has_file"]),
             "seasons": out_seasons,
             # Continue Watching: the episode to play next (None until something
             # has actually been watched — a fresh show has no 'continue' story)
@@ -13623,11 +13634,14 @@ class VideoDatabase:
     # Unaired episodes and unmonitored ones (an unmonitored Specials season,
     # say) are not gaps, so they no longer drag the bar down. Same aired rule
     # as missing_episode_rows. Shared by the Library grid and Watchlist cards.
+    # Specials are extras, not episodes: 24 of them beside a complete show of
+    # 24 read as 24/48 (#3031).
     _SHOW_EPS_WANTED = ("e.has_file=1 OR (e.monitored=1 AND e.air_date IS NOT NULL "
                         "AND substr(e.air_date, 1, 10) <= date('now'))")
-    _EPS_COLS = ("(SELECT COUNT(*) FROM episodes e WHERE e.show_id=s.id AND ("
+    _EPS_COLS = ("(SELECT COUNT(*) FROM episodes e WHERE e.show_id=s.id AND e.season_number<>0 AND ("
                  + _SHOW_EPS_WANTED + ")) AS episode_count, "
-                 "(SELECT COUNT(*) FROM episodes e WHERE e.show_id=s.id AND e.has_file=1) AS owned_count")
+                 "(SELECT COUNT(*) FROM episodes e WHERE e.show_id=s.id AND e.season_number<>0 "
+                 "AND e.has_file=1) AS owned_count")
 
     def _effective_shows(self, conn, server_source, profile_id: int = 1,
                          loose_status: bool = False) -> list[dict]:
@@ -18347,7 +18361,7 @@ class VideoDatabase:
                 # reads 8/8 in this filter
                 where.append("EXISTS (SELECT 1 FROM episodes e WHERE e.show_id=s.id AND e.has_file=1) "
                              "AND EXISTS (SELECT 1 FROM episodes e WHERE e.show_id=s.id AND e.has_file=0 "
-                             "AND e.monitored=1 AND e.air_date IS NOT NULL "
+                             "AND e.season_number<>0 AND e.monitored=1 AND e.air_date IS NOT NULL "
                              "AND substr(e.air_date, 1, 10) <= date('now'))")
             elif status == "watched":
                 where.append(f"COALESCE({s_watched}, 0) > 0")

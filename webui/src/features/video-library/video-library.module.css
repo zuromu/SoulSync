@@ -712,7 +712,7 @@
 }
 
 /* a special's name is as long as it likes: the list gives way, never the
-   button beside it (#3036) */
+   button beside it (#3037) */
 .specialPicker {
   display: flex;
   flex: 0 1 auto;
