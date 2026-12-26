@@ -147,6 +147,15 @@ def test_labelled_version_matching_the_file_length_still_fails():
                    expected_duration_s=480.0)
     assert out.decision == Decision.FAIL
 
+def test_radio_edit_same_length_as_source_skips():
+    """a bare-titled source can match a radio edit that runs the same length:
+    the label names that cut, not a different one."""
+    recs = [_rec("I'll See You Again (Radio Edit)", 'S3RL feat Chi Chi', duration=225)]
+    out = evaluate("I'll See You Again (feat. Chi Chi)", 'S3RL', recs,
+                   fingerprint_score=0.99, file_duration_s=224.8,
+                   expected_duration_s=224.8)
+    assert out.decision == Decision.SKIP, out.reason
+
 
 def test_live_below_the_live_bar_skips_when_lengths_agree():
     """ace of spades (with fast eddie clarke, live in london 2016) by saxon:

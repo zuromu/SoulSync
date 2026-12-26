@@ -520,8 +520,16 @@ def _recording_identity(title: Optional[str]) -> str:
     return re.sub(r'\s+', ' ', s).strip()
 
 
+# version labels that name a cut; when the cut is the same length as the
+# expected track, the label is just a name for that cut (a radio edit may
+# carry the same length as the source). performance labels (instrumental,
+# live, acoustic, remix) stay strict because they can share a length.
+_SAME_CUT_AS_EXPECTED = frozenset({'radio'})
+
+
 def _length_backs_expected_version(best_rec, matched_version,
-                                   file_duration_s, expected_duration_s) -> bool:
+                                   file_duration_s, expected_duration_s,
+                                   expected_version='original') -> bool:
     """Whether the file's length says it IS the version that was asked for,
     whatever the matched recording's title calls it (#1804).
 
@@ -542,7 +550,12 @@ def _length_backs_expected_version(best_rec, matched_version,
         return False
     if matched_version == 'original':
         return True
-    return duration_mismatches_strongly(file_duration_s, recording_seconds(best_rec or {}))
+    rec_seconds = recording_seconds(best_rec or {})
+    if (expected_version == 'original'
+            and matched_version in _SAME_CUT_AS_EXPECTED
+            and durations_agree(file_duration_s, rec_seconds)):
+        return True
+    return duration_mismatches_strongly(file_duration_s, rec_seconds)
 
 
 def evaluate(expected_title: str, expected_artist: str,
@@ -721,7 +734,8 @@ def _evaluate(expected_title, expected_artist, recordings, *, fingerprint_score,
                     and artist_sim >= ARTIST_MATCH_THRESHOLD
                     and _length_backs_expected_version(
                         best_rec, matched_version,
-                        file_duration_s, expected_duration_s)):
+                        file_duration_s, expected_duration_s,
+                        expected_version=expected_version)):
                 return out(Decision.SKIP,
                            f"File runs the length of the expected "
                            f"({expected_version}) version, AcoustID lists it "
