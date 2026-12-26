@@ -574,6 +574,12 @@ NATIVE_SUBJECT_FINDING_TYPES = frozenset({
 })
 
 
+# an album of the review gained or lost an id since the scan: it can never be
+# applied as reviewed, so it closes and the next run files it as it is now
+_RELEASES_CHANGED = ('These albums changed since the scan, so this review is closed. '
+                     'Album Tag Consistency files it again on its next run if it still holds')
+
+
 def _stale_legacy_subject(entity_id) -> Optional[Dict[str, Any]]:
     """Refuse a finding that names a legacy row, or None to carry on.
 
@@ -3076,7 +3082,7 @@ class RepairWorker:
             # its snapshot is refreshed in place.
             if file_path is not None:
                 cursor.execute("""
-                    SELECT id, status, resolved_at, details_json, entity_id
+                    SELECT id, status, resolved_at, details_json, entity_id, user_action
                     FROM repair_findings
                     WHERE job_id=? AND finding_type=?
                       AND status IN ('pending','resolved','dismissed')
@@ -3108,7 +3114,7 @@ class RepairWorker:
                 # "pending" are hundreds of thousands of rows on a big library,
                 # and it read every one of them for each finding
                 cursor.execute(f"""
-                    SELECT id, status, resolved_at, details_json, entity_id
+                    SELECT id, status, resolved_at, details_json, entity_id, user_action
                     FROM repair_findings
                     WHERE job_id=? AND finding_type=?
                       AND +status IN ('pending','resolved','dismissed')
@@ -3164,7 +3170,10 @@ class RepairWorker:
                         json.dumps(enriched_details) if enriched_details else '{}',
                         existing_id,
                     ))
-                    if finding_type == 'native_duplicate_releases':
+                    if finding_type in ('native_duplicate_releases', 'native_duplicate_tracks'):
+                        # the file may stand under another song now: filed under
+                        # the old one, the scan closed the review it had just
+                        # refreshed (#3038)
                         cursor.execute("UPDATE repair_findings SET entity_id=? WHERE id=?", (entity_id, existing_id))
                     conn.commit()
                     from core.library2.validation import notify_changes
@@ -3184,6 +3193,10 @@ class RepairWorker:
                     # snapshot is suppressed; a new file/target may surface.
                     if _dismissal_holds(previous):
                         return False
+                    continue
+                # closed because it was out of date, never fixed: the problem is
+                # still there, so it is filed again (#3038)
+                if len(previous) > 5 and previous[5] == 'obsolete':
                     continue
                 # A replaced file or changed target is new information and may
                 # surface immediately. An unchanged (or pre-fingerprint)
@@ -8084,8 +8097,7 @@ class RepairWorker:
                 # an album of the split is gone: nothing left to repair (#2624)
                 return {'success': False, 'stale': True, 'error': str(exc)}
             if state != details.get('split_catalogue_state'):
-                return {'success': False, 'retryable': True,
-                        'error': 'Reviewed releases changed; rerun Album Tag Consistency'}
+                return {'success': False, 'stale': True, 'error': _RELEASES_CHANGED}
             track_ids = file_under(conn, album_ids, owner)
             if values.get('musicbrainz_albumid'):
                 # the release id the finding showed, where the library has none
@@ -8189,7 +8201,7 @@ class RepairWorker:
                     # an album of the split is gone: nothing left to repair (#2624)
                     return {'success': False, 'stale': True, 'error': str(exc)}
                 if state != details.get('split_catalogue_state'):
-                    return {'success': False, 'retryable': True, 'error': 'Reviewed releases changed; rerun Album Tag Consistency'}
+                    return {'success': False, 'stale': True, 'error': _RELEASES_CHANGED}
             finally:
                 conn.close()
 
