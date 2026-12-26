@@ -248,3 +248,24 @@ def test_a_stopped_run_resumes_after_the_last_track_it_finished(monkeypatch):
     BpmBackfillJob().scan(context)
     # the rest first, then the ones before the stop
     assert asked == [5, 6, 7, 8, 9, 10, 1, 2, 3, 4]
+
+
+@pytest.mark.parametrize('tempo, confidence, found', [
+    (139.9, 0.97, 139.9),
+    (139.9, 0.3, None),
+    (None, 0.0, None),
+])
+def test_local_analysis_offers_only_a_confident_exact_tempo(
+        monkeypatch, tmp_path, tempo, confidence, found):
+    """#3034: not the sampler's bpm, which only knows the steps of a grid."""
+    song = tmp_path / 'song.flac'
+    song.write_bytes(b'x')
+    monkeypatch.setattr('core.repair_jobs.bpm_backfill.resolve_lib2_path',
+                        lambda *_a, **_k: str(song))
+    monkeypatch.setattr('core.repair_jobs.bpm_backfill.get_client_for_source', lambda _s: None)
+    monkeypatch.setattr('core.tag_writer.read_file_tags', lambda path: {})
+    monkeypatch.setattr('core.sample.isolated.analyze_track_isolated', lambda _path: {
+        'bpm': 143.6, 'tempo': tempo, 'tempo_confidence': confidence})
+    context, findings = _context(monkeypatch, [_subject(1, path=str(song))])
+    BpmBackfillJob().scan(context)
+    assert [f['details']['found_fields'] for f in findings] == ([{'bpm': found}] if found else [])

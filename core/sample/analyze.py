@@ -125,7 +125,8 @@ def decode_mono(file_path: str) -> Tuple[Any, int]:
 def analyze_track(file_path: str) -> Dict[str, Any]:
     """Full analysis for one track: BPM, onset times, duration.
 
-    Returns {"bpm": float, "onsets": [seconds...], "duration_s": float,
+    Returns {"bpm": float, "tempo": float | None, "tempo_confidence": 0..1,
+             "onsets": [seconds...], "duration_s": float,
              "key": {"name", "confidence"} | None, "analyzer_version": int}.
 
     Performance: the audio is downsampled to 22050 Hz once, and the onset
@@ -156,10 +157,17 @@ def analyze_track(file_path: str) -> Dict[str, Any]:
     )
     bpm = round(float(np.atleast_1d(tempo_raw)[0]), 1)
 
+    # beat_track answers in whole onset frames (140 BPM comes out as 143.6).
+    # The song analysis refines between frames; None when it finds no beat.
+    from core.analysis.features import tempo as exact_tempo
+    tempo, tempo_confidence = exact_tempo(y, _ANALYSIS_SR)
+
     from .key import detect_key
 
     return {
         "bpm": bpm,
+        "tempo": tempo,
+        "tempo_confidence": tempo_confidence,
         "onsets": onsets,
         "duration_s": round(duration_s, 3),
         "key": detect_key(y, _ANALYSIS_SR),

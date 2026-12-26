@@ -29,6 +29,9 @@ from utils.logging_config import get_logger
 
 logger = get_logger("repair_job.bpm_backfill")
 
+# the bar the song analysis sets before it writes a tempo into a file
+MIN_LOCAL_CONFIDENCE = 0.5
+
 
 @register_job
 class BpmBackfillJob(RepairJob):
@@ -228,9 +231,10 @@ class BpmBackfillJob(RepairJob):
                     try:
                         from core.sample.isolated import analyze_track_isolated
                         analysis = analyze_track_isolated(local_path)
-                        bpm_val = analysis.get('bpm')
-                        if bpm_val and float(bpm_val) > 0:
-                            bpm_value = round(float(bpm_val), 1)
+                        # 'bpm' is the sampler's, on a coarse grid (#3034)
+                        bpm_val = analysis.get('tempo')
+                        if bpm_val and analysis['tempo_confidence'] >= MIN_LOCAL_CONFIDENCE:
+                            bpm_value = bpm_val
                             bpm_source = 'local'
                         else:
                             # Analysis ran but couldn't detect a confident BPM
