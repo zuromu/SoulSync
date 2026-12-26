@@ -3352,7 +3352,11 @@ def register_library_v2_routes(app, *, get_database: Callable[[], Any],
         body = request.get_json(silent=True) or {}
         exclude = body.get("exclude_keys") or ()
         overrides = body.get("overrides") if isinstance(body.get("overrides"), dict) else None
-        res = apply_managed_library_preset(cfg, exclude_keys=exclude, overrides=overrides)
+        worker = repair_worker_getter() if repair_worker_getter else None
+        db = worker.db if worker else (get_database() if get_database else None)
+        engine = getattr(worker, '_automation_engine', None) if worker else None
+        res = apply_managed_library_preset(
+            cfg, exclude_keys=exclude, overrides=overrides, database=db, engine=engine)
         return jsonify(res)
 
     @_route("/api/library/v2/unmatched")

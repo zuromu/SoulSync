@@ -6,8 +6,14 @@ defaults while keeping every single setting individually switchable afterward.
 
 from __future__ import annotations
 
+import logging
+import re
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
+
+_REPAIR_JOB_ENABLED_RE = re.compile(r'^repair\.jobs\.([^.]+)\.enabled$')
 
 
 @dataclass(frozen=True)
@@ -153,6 +159,8 @@ def apply_managed_library_preset(
     *,
     exclude_keys: Iterable[str] = (),
     overrides: Optional[Dict[str, Any]] = None,
+    database: Any = None,
+    engine: Any = None,
 ) -> Dict[str, Any]:
     """Apply the Managed library preset to ``config_manager``.
 
@@ -171,6 +179,13 @@ def apply_managed_library_preset(
         val = override_map.get(spec.key, spec.value)
         config_manager.set(spec.key, val)
         applied.append(spec.key)
+        m = _REPAIR_JOB_ENABLED_RE.match(spec.key)
+        if m and database is not None:
+            try:
+                from core.automation.migrate_repair_jobs import set_system_job_enabled
+                set_system_job_enabled(database, engine, m.group(1), bool(val))
+            except Exception as e:
+                logger.debug("Could not bridge preset job toggle for %s: %s", spec.key, e)
 
     return {
         "success": True,

@@ -46,3 +46,47 @@ def test_managed_library_preset_apply_exclude_and_individual_toggle():
     assert toggled["fully_applied"] is False
     assert toggled["already_set_count"] == toggled["total"] - 1
     assert cfg.get("repair.jobs.missing_lyrics.enabled") is True
+
+
+def test_preset_job_toggle_survives_startup_reconcile(monkeypatch):
+    """#3035: preset-enabled repair jobs must stay enabled after startup reconcile."""
+    from core.automation import migrate_repair_jobs as M
+    from core.repair_jobs import get_all_jobs
+
+    jobs = ("album_release_year_repair", "metadata_gap_filler")
+
+    cfg = _MemoryConfig()
+    rows = {job: {"id": n, "enabled": 0} for n, job in enumerate(jobs, 1)}
+
+    def fake_find(database, profile_id, job_id, action_type="run_repair_job"):
+        row = rows.get(job_id)
+        if not row:
+            return None
+        return {"id": row["id"], "enabled": row["enabled"], "action_type": action_type,
+                "action_config": {"job_id": job_id}, "owned_by": "system:repair_job"}
+
+    def fake_set(database, engine, job_id, enabled, action_type="run_repair_job"):
+        if job_id in rows:
+            rows[job_id]["enabled"] = 1 if enabled else 0
+        return True
+
+    monkeypatch.setattr(M, "_find_system_automation", fake_find)
+    monkeypatch.setattr(M, "set_system_job_enabled", fake_set)
+
+    MLP.apply_managed_library_preset(
+        cfg,
+        exclude_keys=["metadata_enhancement.single_to_album",
+                      "metadata_enhancement.classical_composer_first_sort"],
+        database=object(),
+        engine=object(),
+    )
+
+    assert rows["album_release_year_repair"]["enabled"] == 1
+    assert rows["metadata_gap_filler"]["enabled"] == 1
+
+    all_jobs = get_all_jobs()
+    for job in jobs:
+        M._reconcile_job_toggle(rows[job], job, all_jobs[job], "repair.jobs", False, cfg, None)
+
+    assert cfg.get("repair.jobs.album_release_year_repair.enabled") is True
+    assert cfg.get("repair.jobs.metadata_gap_filler.enabled") is True
