@@ -27,9 +27,11 @@ LASTFM_IMPORT_REJECTED_MESSAGE = (
 )
 # 10 invalid api key, 26 suspended api key. 4 (authentication failed, no
 # permission for the service) only counts on unsigned reads: on a signed call
-# it can be the secret or the session
+# it can be the secret or the session. 33 needs a Pro subscription for reads,
+# but scrobble/now playing still work with the same key.
 KEY_REJECTED_CODES = frozenset({10, 26})
-READ_KEY_REJECTED_CODES = frozenset({4, 10, 26})
+READ_KEY_REJECTED_CODES = frozenset({4, 10, 26, 33})
+READ_ONLY_REJECTED_CODES = frozenset({33})
 KEY_REJECTED_HTTP = frozenset({401, 403})
 KEY_REJECT_TTL = 6 * 3600
 
@@ -69,14 +71,19 @@ def note_key_rejected(api_key: str, code: Any = None, message: str = '') -> None
             f": {message}" if message else "", KEY_REJECT_TTL // 3600)
 
 
-def note_key_accepted(api_key: str) -> None:
+def note_key_accepted(api_key: str, *, read: bool = False) -> None:
     if not api_key:
         return
     fp = _fingerprint(api_key)
     with _key_state_lock:
-        was = _key_state.pop(fp, None)
-    if was is not None:
-        logger.info("Last.fm accepts the API key again")
+        state = _key_state.get(fp)
+        if state is None:
+            return
+        # a successful write doesn't prove reads work again (Pro refusal is read-only)
+        if not read and _int_code(state.get('code')) in READ_ONLY_REJECTED_CODES:
+            return
+        _key_state.pop(fp, None)
+    logger.info("Last.fm accepts the API key again")
 
 
 def key_rejection(api_key: str) -> Optional[Dict[str, Any]]:
@@ -93,6 +100,20 @@ def key_rejection(api_key: str) -> Optional[Dict[str, Any]]:
             _key_state.pop(fp, None)
             return None
         return dict(state)
+
+
+def key_rejection_blocks_writes(api_key: str) -> Optional[Dict[str, Any]]:
+    """like key_rejection, but ignores refusals that only block reads.
+
+    last.fm 33 ("Pro Required") refuses reads while scrobble and now playing
+    still work with the same key, so a read refusal must not stop writes.
+    """
+    state = key_rejection(api_key)
+    if state is None:
+        return None
+    if _int_code(state.get('code')) in READ_ONLY_REJECTED_CODES:
+        return None
+    return state
 
 
 def reset_key_state() -> None:
@@ -283,7 +304,7 @@ class LastFMClient:
             return True
 
         # a refused key: the plays stay queued (unscrobbled) for when it works
-        if key_rejection(self.api_key):
+        if key_rejection_blocks_writes(self.api_key):
             return False
 
         # Last.fm accepts max 50 scrobbles per request
@@ -348,7 +369,7 @@ class LastFMClient:
         """
         if not self.can_scrobble() or not artist or not track:
             return False
-        if key_rejection(self.api_key):
+        if key_rejection_blocks_writes(self.api_key):
             return False
         params = {
             'method': 'track.updateNowPlaying',
@@ -440,7 +461,7 @@ class LastFMClient:
                 error_msg = data.get('message', 'Unknown error')
                 # Error 6 = "Artist/Album/Track not found" — not a real error
                 if error_code == 6:
-                    note_key_accepted(self.api_key)
+                    note_key_accepted(self.api_key, read=True)
                     return None
                 # Transient errors: 11=Service Offline, 16=Temporarily Unavailable, 29=Rate Limit
                 if raise_on_transient and error_code in (11, 16, 29):
@@ -448,7 +469,7 @@ class LastFMClient:
                 logger.error(f"Last.fm API error ({error_code}): {error_msg}")
                 return None
 
-            note_key_accepted(self.api_key)
+            note_key_accepted(self.api_key, read=True)
             return data
 
         except LastFMKeyRejected:

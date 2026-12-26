@@ -138,7 +138,7 @@ def test_lastfm_update_now_playing_is_signed(monkeypatch):
 
 
 def test_lastfm_refused_key_sends_nothing(monkeypatch):
-    monkeypatch.setattr("core.lastfm_client.key_rejection", lambda key: object())
+    monkeypatch.setattr("core.lastfm_client.key_rejection", lambda key: {"code": 10})
     client = LastFMClient(api_key="k", api_secret="s", session_key="sess")
     client.session.post = Mock()
     assert client.update_now_playing("Artist", "Song") is False

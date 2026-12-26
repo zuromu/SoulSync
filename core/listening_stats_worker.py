@@ -792,8 +792,8 @@ class ListeningStatsWorker:
             api_secret = self.config_manager.get('lastfm.api_secret', '')
             if not (api_key and api_secret):
                 return
-            from core.lastfm_client import LASTFM_PRO_MESSAGE, key_rejection
-            if key_rejection(api_key):
+            from core.lastfm_client import LASTFM_PRO_MESSAGE, key_rejection_blocks_writes
+            if key_rejection_blocks_writes(api_key):
                 # pro only from 1 december 2026. the plays stay unscrobbled
                 # (queued) and go out once the key works again; nothing is
                 # posted until the remembered refusal runs out
@@ -811,7 +811,7 @@ class ListeningStatsWorker:
                         batch = rows[i:i + 50]
                         if lfm_client.scrobble_tracks(self._as_listens(batch)):
                             done.extend(r[0] for r in batch)
-                        elif key_rejection(api_key):
+                        elif key_rejection_blocks_writes(api_key):
                             # refused mid-run: stop, the rest stay queued
                             self._note_lastfm_scrobble('key_rejected', LASTFM_PRO_MESSAGE)
                             break

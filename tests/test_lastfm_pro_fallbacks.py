@@ -195,6 +195,30 @@ def test_connection_test_returns_the_pro_message(monkeypatch):
     assert ok is False and message == lfc.LASTFM_PRO_MESSAGE
 
 
+def test_error_33_marks_reads_refused_but_still_scrobbles():
+    """Pro is required for reads (error 33) but scrobbling still works."""
+    pro = _Resp({'error': 33, 'message': 'Pro Required - This action requires a Last.fm Pro subscription'}, status=403)
+    client = _client({
+        'artist.getsimilar': pro,
+        'artist.getinfo': pro,
+        '__post__': _Resp({'scrobbles': {'@attr': {'accepted': 1, 'ignored': 0}}}),
+    })
+    # read: refused, remembered, no more read requests
+    assert client.get_similar_artists('Massive Attack') == []
+    assert lfc.key_rejection('KEY') is not None
+    asked = len(client.session.calls)
+    assert client.get_similar_artists('Massive Attack') == []
+    with pytest.raises(lfc.LastFMKeyRejected):
+        client.get_artist_info('Massive Attack')
+    assert len(client.session.calls) == asked
+    # but scrobbling still goes out
+    assert client.scrobble_tracks([{'artist': 'a', 'track': 't', 'timestamp': 1}]) is True
+    # and a successful scrobble does not clear the read refusal
+    assert lfc.key_rejection('KEY') is not None
+    assert client.get_similar_artists('Massive Attack') == []
+    assert len(client.session.calls) == asked + 1  # only the scrobble post
+
+
 def test_a_refused_scrobble_is_remembered_and_the_next_one_posts_nothing():
     client = _client({'__post__': _Resp({'error': 10, 'message': 'Invalid API key'})})
     assert client.scrobble_tracks([{'artist': 'a', 'track': 't', 'timestamp': 1}]) is False
