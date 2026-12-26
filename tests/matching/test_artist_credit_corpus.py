@@ -186,6 +186,10 @@ CORPUS = [
     ("M|O|O|N", {}, ["M|O|O|N"], "Nezreka's 2nd review of #2153, 2"),
     ("FUJI||||||||||TA", {}, ["FUJI||||||||||TA"], "Nezreka's 2nd review of #2153, 2"),
     ("Mimosa | Moize", {}, ["Mimosa", "Moize"], "Nezreka's 2nd review of #2153, 2"),
+    # how Navidrome writes a song's artists; an unspaced one is part of the name
+    ("2Pac • Outlawz", {}, ["2Pac", "Outlawz"], "#3038"),
+    ("Tyler, The Creator • Kali Uchis", {}, ["Tyler, The Creator", "Kali Uchis"], "#3038"),
+    ("A•B", {}, ["A•B"], "#3038"),
     ("Tyler, The Creator feat. Kali Uchis", {}, ["Tyler, The Creator", "Kali Uchis"],
      "Nezreka's review, 2"),
     ("Earth, Wind & Fire feat. The Emotions", {}, ["Earth, Wind & Fire", "The Emotions"],
@@ -658,6 +662,7 @@ def test_a_hostile_library_cuts_no_word_joined_band(band):
     ("A × B", ["A", "B"]),
     ("K/DA; League Of Legends", ["K/DA", "League Of Legends"]),
     ("A | B", ["A", "B"]),
+    ("A • B", ["A", "B"]),
     ("Lil Nas X", ["Lil Nas X"]),
     ("Earth, Wind & Fire", ["Earth, Wind & Fire"]),
     ("1788-L, Deathpact", ["1788-L, Deathpact"]),

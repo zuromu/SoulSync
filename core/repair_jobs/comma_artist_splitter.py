@@ -135,13 +135,14 @@ def custom_split_parts(combined: str, edited: str) -> tuple:
 # the tokenizer itself decides (core/matching/artist_credit.py)
 _CANDIDATE_LIKES = ('%,%', '%;%', '%/%', '%&%', '%|%', '%+%', '%×%', '% and %', '% feat%',
                     '% ft.%', '% ft %', '% featuring %', '% x %', '% vs%', '% with %',
-                    '% w/ %', '% pres%', '% meets %')
+                    '% w/ %', '% pres%', '% meets %', '% • %')
 
 
 def _separator_switch(kind: str, raw: str) -> str:
     """the setting a kernel separator falls under ('' = always a list): the
     four switches cover the separators that can be part of a name; a guest
-    marker (feat., x, vs., with, pres.) and a spaced "|" always separate artists"""
+    marker (feat., x, vs., with, pres.), a spaced "|" and a spaced "•" always
+    separate artists"""
     text = raw.strip()
     if kind == 'comma':
         return ','

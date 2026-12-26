@@ -11,7 +11,8 @@ This module is the one place. Three layers:
 
 **Syntax.** One tokenizer knows every separator and how sure it is:
 
-- ``;``, a spaced `` | `` and a spaced `` / `` (and their full-width forms)
+- ``;``, a spaced `` | ``, a spaced `` / `` (and their full-width forms) and a
+  spaced `` • ``, which is how Navidrome writes a song's artists (#3038),
   propose boundaries between credits; stored artist names can contain them
   too. An unspaced ``|`` is part of a name ("M|O|O|N", "FUJI||||||||||TA")
 - ``feat.``, ``ft.``, ``featuring``, a spaced lowercase ``x`` and ``×`` mark
@@ -90,7 +91,7 @@ logger = get_logger("matching.artist_credit")
 
 _SEP_RE = re.compile(
     # a pipe cuts only when spaced, like the x: "M|O|O|N" is one name
-    r"(?P<hard>\s*[;；]\s*|\s+[|｜/／]\s+)"
+    r"(?P<hard>\s*[;；]\s*|\s+[|｜/／•]\s+)"
     r"|(?P<marker>\s+(?:feat\.?|ft\.?|featuring)\s+|\s+(?-i:x)\s+|\s*×\s*)"
     # words that join artists as often as they sit inside a band's name
     # (MAN WITH A MISSION, Bear vs. Shark, Boy Meets Girl): evidence decides
