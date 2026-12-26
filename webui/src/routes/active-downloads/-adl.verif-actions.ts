@@ -156,11 +156,15 @@ export async function unverifiedApprove(historyId: string, onDone: () => void): 
   }
 }
 
-export async function unverifiedDelete(historyId: string, onDone: () => void): Promise<void> {
+export async function unverifiedDelete(
+  historyId: string,
+  onDone: () => void,
+  file?: string | null,
+): Promise<void> {
+  const name = file?.split(/[\\/]/).pop();
   const confirmed = await window.showConfirmDialog?.({
     title: 'Delete Unverified File',
-    message:
-      'This permanently deletes the downloaded file from disk and removes the review entry. Cannot be undone.',
+    message: `This permanently deletes ${name ? `"${name}"` : 'the downloaded file'} from disk and removes the review entry. Cannot be undone.`,
     confirmText: 'Delete',
     cancelText: 'Cancel',
     destructive: true,
@@ -169,7 +173,14 @@ export async function unverifiedDelete(historyId: string, onDone: () => void): P
   try {
     const data = await verificationDelete(historyId);
     if (data.success) {
-      toast('File deleted', 'success');
+      if (data.file_deleted === false) {
+        toast(
+          data.other_file
+            ? 'That file was gone already. The song has another file now, and it stays.'
+            : 'That file was gone already, so only the entry was removed.',
+          'info',
+        );
+      } else toast('File deleted', 'success');
       onDone();
     } else toast(data.error || 'Delete failed', 'error');
   } catch (error) {
@@ -257,15 +268,20 @@ export async function deleteAllUnverified(ids: string[], onDone: () => void): Pr
   if (!confirmed) return;
 
   let ok = 0;
+  let gone = 0;
   for (const id of ids) {
     try {
       const data = await verificationDelete(id);
       if (data.success) ok += 1;
+      if (data.success && data.file_deleted === false) gone += 1;
     } catch {
       // As above.
     }
   }
-  toast(`Deleted ${ok}/${ids.length} files`, ok === ids.length ? 'success' : 'error');
+  toast(
+    `Deleted ${ok - gone}/${ids.length} files${gone ? ` (${gone} ${gone === 1 ? 'was' : 'were'} gone already)` : ''}`,
+    ok === ids.length ? 'success' : 'error',
+  );
   onDone();
 }
 

@@ -396,6 +396,24 @@ describe('bulk actions', () => {
     expect(sleeps).toEqual([500, 500, 500]);
   });
 
+  // #3030: the entry's own file was replaced, and the new one is never deleted
+  it('says so when the file was gone already, and which file is named first', async () => {
+    ok('/api/verification/:id/delete', {
+      success: true,
+      file_deleted: false,
+      other_file: '/m/Song.flac',
+    });
+    await unverifiedDelete('42', vi.fn(), '/data/music/A/01 - Song.m4a');
+    expect(JSON.stringify(confirmCalls.at(-1))).toContain('01 - Song.m4a');
+    expect(JSON.stringify(toasts.at(-1))).toContain('The song has another file now, and it stays.');
+  });
+
+  it('counts only the files it really deleted', async () => {
+    ok('/api/verification/:id/delete', { success: true, file_deleted: false });
+    await deleteAllUnverified(['1', '2'], vi.fn());
+    expect(JSON.stringify(toasts.at(-1))).toContain('Deleted 0/2 files (2 were gone already)');
+  });
+
   it('pluralises the clean-orphans result correctly', async () => {
     ok('/api/verification/clean-orphans', { success: true, removed: 1, checked: 10 });
     await cleanOrphans(vi.fn());

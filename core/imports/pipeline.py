@@ -142,6 +142,18 @@ def _retire_replaced_library_file(path: str, reason: str, context) -> None:
     every other removal. Raises like ``os.remove`` when it cannot be moved."""
     from core.library.deleted_quarantine import quarantine_mover
     quarantine_mover(transfer_root_for_context(context), reason)(path)
+    _clear_review_of_replaced(context, path)
+
+
+def _clear_review_of_replaced(context, *paths: str) -> None:
+    """a Review entry for a file this import replaced has no file any more: a
+    click on its "Delete file" went for the new one (#3030)"""
+    try:
+        from core.downloads.review_rows import file_was_replaced
+        keep = context.get('_history_id') if isinstance(context, dict) else None
+        file_was_replaced(get_database(), paths, keep_id=keep)
+    except Exception as exc:  # noqa: BLE001 - a stale entry never fails an import
+        logger.debug("review entries of a replaced file not cleared: %s", exc)
 
 
 def _audio_length_seconds(path: str) -> float:
@@ -3045,7 +3057,11 @@ def _post_process_matched_download(context_key, context, file_path, runtime, met
                 _retire_replaced_library_file(final_path, _replace_reason, context)
             except OSError as retire_error:
                 logger.warning("[Replace] Old file overwritten, not retired: %s", retire_error)
+        _overwrites = (os.path.exists(final_path) and os.path.normcase(os.path.abspath(file_path))
+                       != os.path.normcase(os.path.abspath(final_path)))
         safe_move_file(file_path, final_path)
+        if _overwrites:
+            _clear_review_of_replaced(context, final_path)
         if (_replace_reason and _existing_path != final_path
                 and os.path.exists(_existing_path)):
             # the import replaced the song under another extension (lossy
