@@ -229,7 +229,8 @@ class BpmBackfillJob(RepairJob):
                         from core.sample.isolated import analyze_track_isolated
                         analysis = analyze_track_isolated(local_path)
                         bpm_val = analysis.get('bpm')
-                        if bpm_val and float(bpm_val) > 0:
+                        bpm_conf = float(analysis.get('bpm_confidence') or 0.0)
+                        if bpm_val and float(bpm_val) > 0 and bpm_conf >= 0.2:
                             bpm_value = round(float(bpm_val), 1)
                             bpm_source = 'local'
                         else:
@@ -237,8 +238,8 @@ class BpmBackfillJob(RepairJob):
                             # (common on classical/ambient). Distinct from a
                             # crash — the file was readable, just no beat.
                             logger.info(
-                                "Local BPM analysis found no confident BPM for track %s",
-                                track_id,
+                                "Local BPM analysis found no confident BPM for track %s (bpm=%s conf=%s)",
+                                track_id, bpm_val, bpm_conf,
                             )
                     except Exception as e:
                         result.errors += 1

@@ -62,6 +62,35 @@ def test_analyze_track_finds_tempo_and_onsets(tmp_path):
     assert abs(result["duration_s"] - 8.0) < 0.05
 
 
+def test_analyze_track_bpm_not_quantized_to_grid(tmp_path):
+    # 140 BPM falls between the 512-sample-hop grid steps (136.0 and 143.6),
+    # so the old beat_track path snapped it to 143.6.
+    wav = tmp_path / "click140.wav"
+    seconds = 12.0
+    bpm = 140.0
+    beat_s = 60.0 / bpm
+    n = int(seconds * SR)
+    y = np.zeros(n, dtype=np.float32)
+    t = np.arange(n) / SR
+    y += 0.05 * np.sin(2 * np.pi * 55 * t).astype(np.float32)
+    click = np.exp(-np.arange(int(0.02 * SR)) / (0.004 * SR)).astype(np.float32)
+    b = 0.0
+    while b < seconds - 0.05:
+        i = int(b * SR)
+        y[i : i + len(click)] += 0.9 * click
+        j = int((b + beat_s / 2) * SR)
+        if j + len(click) < n:
+            y[j : j + len(click)] += 0.3 * click
+        b += beat_s
+    peak = np.max(np.abs(y))
+    sf.write(str(wav), (y / peak * 0.9).astype(np.float32), SR, subtype="PCM_16")
+
+    result = sample_analyze.analyze_track(str(wav))
+
+    assert abs(result["bpm"] - bpm) < 2.0, f"bpm snapped to grid: {result['bpm']}"
+    assert result.get("bpm_confidence", 0) > 0.2
+
+
 def test_analyze_track_missing_file():
     with pytest.raises(FileNotFoundError):
         sample_analyze.analyze_track("/nonexistent/track.wav")

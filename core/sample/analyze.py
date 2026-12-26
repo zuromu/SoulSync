@@ -151,15 +151,14 @@ def analyze_track(file_path: str) -> Dict[str, Any]:
         for t in librosa.frames_to_time(peak_frames, sr=_ANALYSIS_SR)
     ]
 
-    tempo_raw, _ = librosa.beat.beat_track(
-        onset_envelope=onset_envelope, sr=_ANALYSIS_SR
-    )
-    bpm = round(float(np.atleast_1d(tempo_raw)[0]), 1)
+    from core.analysis.features import tempo as estimate_tempo
+    bpm, bpm_confidence = estimate_tempo(y, _ANALYSIS_SR)
 
     from .key import detect_key
 
     return {
         "bpm": bpm,
+        "bpm_confidence": bpm_confidence,
         "onsets": onsets,
         "duration_s": round(duration_s, 3),
         "key": detect_key(y, _ANALYSIS_SR),
