@@ -567,6 +567,13 @@ def _length_backs_expected_version(best_rec, matched_version,
     to 627s) or the matched recording runs a different length than the file,
     so its version label belongs to some other cut.
 
+    a radio/clean edit at the same length as the file is the same cut named
+    by a release label, not a different version delivered, so treat it like
+    the bare title when the recording's length confirms it (#3039). with no
+    trusted source length the file-vs-recording agreement is the only
+    length signal, which is still enough to tell a same-cut radio edit from
+    a different version.
+
     known and accepted: a remix asked for and the original delivered at the
     same length to within a few seconds now skips instead of failing. a skipped
     wrong file stays retryable, a failed right file is quarantined.
@@ -574,11 +581,17 @@ def _length_backs_expected_version(best_rec, matched_version,
     from core.matching.acoustid_candidates import (
         duration_mismatches_strongly, durations_agree, recording_seconds,
     )
-    if not durations_agree(file_duration_s, expected_duration_s):
+    source_agrees = durations_agree(file_duration_s, expected_duration_s)
+    if not source_agrees and expected_duration_s is not None:
         return False
     if matched_version == 'original':
+        return source_agrees
+    rec_s = recording_seconds(best_rec or {})
+    if matched_version == 'radio' and durations_agree(file_duration_s, rec_s):
         return True
-    return duration_mismatches_strongly(file_duration_s, recording_seconds(best_rec or {}))
+    if not source_agrees:
+        return False
+    return duration_mismatches_strongly(file_duration_s, rec_s)
 
 
 def evaluate(expected_title: str, expected_artist: str,
