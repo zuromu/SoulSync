@@ -8725,8 +8725,25 @@ def _track_quick_download(download_id, title, artist='', size_bytes=0, source_la
                     file_path=str(getattr(st, 'file_path', '') or ''))
                 return
 
-        direct_download_state.mark_status(
-            download_id, 'failed', error='Timed out waiting for the download to finish.')
+        # The client may have stopped reporting even though the download
+        # completed successfully (Soulseek's normal behaviour). Check if the
+        # file exists on disk before giving up.
+        download_dir = docker_resolve_path(
+            config_manager.get('soulseek.download_path', './downloads')
+        )
+        target_filename = extract_filename({
+            'filename': download_id,
+            'username': source_label or 'soulseek',
+        })
+        file_path = os.path.join(download_dir, target_filename)
+        if os.path.isfile(file_path):
+            direct_download_state.mark_status(
+                download_id, 'completed',
+                file_path=str(file_path))
+        else:
+            direct_download_state.mark_status(
+                download_id, 'failed',
+                error='Timed out waiting for the download to finish.')
 
     import threading as _threading
     _threading.Thread(target=_poll, daemon=True,
