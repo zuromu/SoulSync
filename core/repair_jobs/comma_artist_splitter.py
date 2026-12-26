@@ -578,7 +578,8 @@ class CommaArtistSplitterJob(RepairJob):
         """the finding for one combined artist, None to leave it alone.
 
         Reads the catalogue only. A split is confirmed when the providers
-        credit every part on one of its tracks (``split_confirmed``). When the
+        credit every part on one of its tracks (``split_confirmed``), or when
+        "A • B" stands next to an A and a B of their own. When the
         stored lists neither confirm a split nor keep the name whole, the
         credit fetcher is asked for a few of the tracks, looking them up under
         the proposed artists too, and the lists are read again. A split names
