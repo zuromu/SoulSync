@@ -242,6 +242,8 @@ class MusicMatchingEngine:
             r'\s*\(feat\.?[^)]*\)',
             r'\s*\(ft\.?[^)]*\)',
             r'\s*\(featuring[^)]*\)',
+            # and in square ones: "[feat. X]" was searched as "featured X" (#3033)
+            r'\s*\[\s*(?:feat|ft|featuring)\b[^\]]*\]',
             # Space-based featuring (catches "Title feat. Artist" without parens)
             r'\sfeat\.?.*',
             r'\sft\.?.*',
