@@ -4608,6 +4608,7 @@ AVAILABLE_DECADES_SQL = """
     FROM discovery_pool
     WHERE release_date IS NOT NULL
       AND profile_id = ?
+      AND source = ?
       AND CAST(SUBSTR(release_date, 1, 4) AS INTEGER) >= 1950
       AND CAST(SUBSTR(release_date, 1, 4) AS INTEGER) <= 2029
     GROUP BY decade
@@ -4623,12 +4624,15 @@ def get_available_decades():
     """Get list of decades that have content in discovery pool"""
     try:
         database = get_database()
+        from core.metadata_service import get_primary_source
+
+        source = get_primary_source()
 
         with database._get_connection() as conn:
             cursor = conn.cursor()
 
-            # Get distinct decades from discovery pool
-            cursor.execute(AVAILABLE_DECADES_SQL, (get_current_profile_id(),))
+            # Get distinct decades from discovery pool for the active source
+            cursor.execute(AVAILABLE_DECADES_SQL, (get_current_profile_id(), source))
 
             rows = cursor.fetchall()
             decades = []
