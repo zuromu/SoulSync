@@ -571,6 +571,40 @@ def test_4_a_failed_tracklist_keeps_what_was_stored(tmp_path, monkeypatch):
     assert C.tracklist(mdb, row) == []
     assert C.get(mdb, "album", row["id"])["data_json"] is None, "no empty tracklist kept for a day"
 
+def test_4_a_late_tracklist_answer_is_kept_for_the_next_ask(tmp_path, monkeypatch):
+    """a music app asks for every album of an artist at once: the small pool
+    makes some answers arrive after the 6 s wait. the answer is still saved,
+    so the next ask reads it instead of calling deezer again (#3129)"""
+    import threading
+
+    calls = []
+    lock = threading.Lock()
+
+    class SlowDeezer:
+        def get_album_tracks_raw(self, album_id):
+            with lock:
+                calls.append(str(album_id))
+            time.sleep(0.3)
+            return [{"id": int(album_id) * 10 + 1, "title": "Song", "track_position": 1,
+                     "disk_number": 1, "duration": 200, "artist": {"id": 1, "name": "A"}}]
+
+    monkeypatch.setattr(C, "_client_factory", lambda: SlowDeezer())
+    monkeypatch.setattr(C, "TIMEOUT_S", 0.1)
+    mdb = MusicDatabase(str(tmp_path / "m.db"))
+    row = C.album_row_for(mdb, 1001, name="METAL GALAXY", artist_name="BABYMETAL")
+
+    assert C.tracklist(mdb, row) == []          # timed out, nothing saved yet
+    deadline = time.time() + 2
+    while len(calls) < 1 and time.time() < deadline:
+        time.sleep(0.02)
+    time.sleep(0.15)                             # let the pool job finish its save
+    row2 = C.get(mdb, "album", row["id"])
+    assert C.tracklist(mdb, row2) == [{"title": "Song", "artist": "A", "track": 1,
+                                       "disc": 1, "duration_ms": 200000,
+                                       "provider_id": str(1001 * 10 + 1)}]
+    assert len(calls) == 1, "the late answer was kept, so deezer was not asked again"
+
+
 
 # ── 9: reading a page writes only a change ──────────────────────────────────
 

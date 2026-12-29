@@ -515,12 +515,27 @@ def tracklist(db, album_row: Dict[str, Any]) -> List[Dict[str, Any]]:
             return json.loads(album_row["data_json"])
         except (TypeError, ValueError):
             pass
-    raw = _call(lambda: _client().get_album_tracks_raw(album_row["provider_id"]), None)
-    if raw is None:
+    # saved by the job itself: an answer that comes after the app stopped
+    # waiting is kept for the next ask. a music app asking for every album of
+    # an artist at once queues them on the small pool, and those answers were
+    # dropped and asked again on the next visit
+    pid = album_row["provider_id"]
+    tracks = _call(lambda: _save_tracklist(
+        db, album_row, _checked(lambda: _client().get_album_tracks_raw(pid))()), None)
+    if tracks is None:
         try:
             return json.loads(album_row.get("data_json") or "[]")
         except (TypeError, ValueError):
             return []
+    return tracks
+
+
+def _save_tracklist(db, album_row: Dict[str, Any], raw: Any) -> Optional[List[Dict[str, Any]]]:
+    """deezer's tracklist answer, read and stored on the album's row. runs on
+    the pool; a failed request raised before this (_checked), so it's never
+    stored as an empty album"""
+    if raw is None:
+        return None
     tracks = []
     for t in raw or []:
         if not isinstance(t, dict):
