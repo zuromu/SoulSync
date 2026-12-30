@@ -337,3 +337,67 @@ def test_a_scan_starts_the_pass(lib, monkeypatch):
     monkeypatch.setattr(sl, "run_async", lambda _db, **k: seen.append(k) or True)
     st = VideoLibraryScanner(db).scan_sync(lambda: plex, mode="full")
     assert st["state"] == "done" and seen == [{"incremental": False, "since": None}]
+
+def test_sync_watch_does_not_hold_the_write_lock_while_talking_to_a_server(lib):
+    import sqlite3, threading
+
+    db, plex, jelly = lib
+    sl.link_pass(db, jelly)
+    p1 = _id(db, "movies", "p1")
+    p2 = _id(db, "movies", "p2")
+    _x(db, "UPDATE movies SET play_count=1 WHERE server_id='p2'")
+
+    started = threading.Event()
+    release = threading.Event()
+    real = jelly.set_watched
+
+    def slow(*a, **k):
+        started.set()
+        release.wait(timeout=5)
+        return real(*a, **k)
+
+    jelly.set_watched = slow
+    watch = {"movie": [(p1, 0, None), (p2, 0, None)], "episode": []}
+    t = threading.Thread(target=sl.sync_watch, args=(db, watch, jelly), kwargs={"primary": plex})
+    t.start()
+    assert started.wait(timeout=5), "sync_watch never reached the server push"
+    try:
+        conn = sqlite3.connect(db.database_path, timeout=0.2)
+        try:
+            conn.execute("UPDATE movies SET play_count=play_count WHERE server_id='p1'")
+            conn.commit()
+        finally:
+            conn.close()
+    finally:
+        release.set()
+        t.join(timeout=5)
+
+
+def test_link_pass_does_not_hold_the_write_lock_while_reading_the_other_server(lib):
+    import sqlite3, threading
+
+    db, _plex, jelly = lib
+    shows = list(jelly.shows)
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_shows(incremental=False, since=None):
+        yield shows[0]
+        started.set()
+        release.wait(timeout=5)
+        yield from shows[1:]
+
+    jelly.iter_shows = slow_shows
+    t = threading.Thread(target=sl.link_pass, args=(db, jelly))
+    t.start()
+    assert started.wait(timeout=5), "link_pass never reached the next show"
+    try:
+        conn = sqlite3.connect(db.database_path, timeout=0.2)
+        try:
+            conn.execute("UPDATE movies SET play_count=play_count WHERE server_id='p1'")
+            conn.commit()
+        finally:
+            conn.close()
+    finally:
+        release.set()
+        t.join(timeout=5)

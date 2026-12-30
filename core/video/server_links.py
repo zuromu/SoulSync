@@ -175,9 +175,9 @@ def link_pass(db, other, *, active: Optional[str] = None, incremental: bool = Fa
             _upsert(conn, "movie", rid, server, item["server_id"], item, now)
             out["movies"] += 1
             out["watch"]["movie"].append((rid, item.get("play_count"), item.get("last_viewed_at")))
+            conn.commit()
             if on_progress and out["movies"] % 200 == 0:
                 on_progress(out)
-        conn.commit()
         for show in other.iter_shows(incremental=incremental, since=since):
             rid = idx.show(show, taken_s)
             if rid is None:
@@ -194,6 +194,7 @@ def link_pass(db, other, *, active: Optional[str] = None, incremental: bool = Fa
                     _upsert(conn, "episode", eid, server, ep["server_id"], ep, now)
                     out["episodes"] += 1
                     out["watch"]["episode"].append((eid, ep.get("play_count"), ep.get("last_viewed_at")))
+            conn.commit()
             if on_progress and out["shows"] % 50 == 0:
                 on_progress(out)
         if not incremental and (out["movies"] or out["shows"]):
@@ -259,7 +260,7 @@ def sync_watch(db, watch: Dict[str, list], other, *, primary=None) -> Dict[str, 
                         "UPDATE video_server_links SET their_play_count=?, our_play_count=? "
                         "WHERE kind=? AND item_id=? AND server_source=?",
                         (1 if target else 0, 1 if target else 0, kind, item_id, server))
-        conn.commit()
+                conn.commit()
     finally:
         conn.close()
     return out
