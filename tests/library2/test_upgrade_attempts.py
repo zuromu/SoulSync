@@ -103,3 +103,20 @@ def test_a_copy_whose_quality_is_not_known_is_left_for_the_import_to_measure():
     assert U.candidate_refusal(_basis(), _candidate("peer", "mp3", None), now=NOW) is None
     # and with nothing to compare against, nothing is refused
     assert U.candidate_refusal(None, _candidate("peer", "mp3", 64), now=NOW) is None
+
+def test_a_lossy_copy_with_no_bitrate_is_refused_when_no_bitrate_could_win():
+    # A lossy candidate with no bitrate listed is usually left for the import
+    # to measure (slskd often omits it). But when no bitrate of that format
+    # could ever beat the file, downloading just to measure is pointless.
+    flac = {"targets": [QualityTarget.from_dict({"label": "FLAC 24", "format": "flac", "bit_depth": 24, "min_sample_rate": 44100}),
+                        QualityTarget.from_dict({"label": "FLAC 16", "format": "flac", "bit_depth": 16}),
+                        QualityTarget.from_dict({"label": "MP3 320", "format": "mp3", "min_bitrate": 320})],
+            "rank": 1, "score": AudioQuality("flac", sample_rate=44100, bit_depth=16).tier_score(),
+            "source": "deezer_dl", "added": (NOW - timedelta(days=1)).replace(tzinfo=None),
+            "quality": AudioQuality("flac", sample_rate=44100, bit_depth=16)}
+    assert U.candidate_refusal(flac, _candidate("peer", "mp3", None), now=NOW) == "no better than the file you have"
+    # a format with no name at all is still unknown: nothing to rank
+    assert U.candidate_refusal(flac, _candidate("peer", "unknown", None), now=NOW) is None
+    # but when a bitrate of that format could win, it is still measured
+    mp3 = _basis()  # mp3 128, targets FLAC/MP3-320 -> a 320 mp3 would win
+    assert U.candidate_refusal(mp3, _candidate("peer", "mp3", None), now=NOW) is None
