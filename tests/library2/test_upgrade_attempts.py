@@ -103,3 +103,24 @@ def test_a_copy_whose_quality_is_not_known_is_left_for_the_import_to_measure():
     assert U.candidate_refusal(_basis(), _candidate("peer", "mp3", None), now=NOW) is None
     # and with nothing to compare against, nothing is refused
     assert U.candidate_refusal(None, _candidate("peer", "mp3", 64), now=NOW) is None
+
+
+def test_a_lossy_copy_with_no_bitrate_is_refused_when_no_lossy_bitrate_could_win():
+    from core.quality.model import rank_candidate
+    targets = [QualityTarget.from_dict({"label": "FLAC 24", "format": "flac", "bit_depth": 24}),
+               QualityTarget.from_dict({"label": "FLAC 16", "format": "flac", "bit_depth": 16}),
+               QualityTarget.from_dict({"label": "MP3 320", "format": "mp3", "min_bitrate": 320})]
+    quality = AudioQuality(format="flac", bit_depth=16, sample_rate=44100)
+    basis = {"targets": targets, "rank": rank_candidate(quality, targets)[0],
+             "score": quality.tier_score(), "source": "prowlarr",
+             "added": (NOW - timedelta(days=1)).replace(tzinfo=None),
+             "quality": quality}
+    no_better = "no better than the file you have"
+    # no format at all: still unknown, let the import measure it
+    assert U.candidate_refusal(basis, _candidate("peer"), now=NOW) is None
+    # MP3 with no bitrate: no MP3 bitrate can beat the lossless file
+    assert U.candidate_refusal(basis, _candidate("peer", "mp3", None), now=NOW) == no_better
+    # a lossy format with no bitrate is also refused when it cannot win
+    assert U.candidate_refusal(basis, _candidate("peer", "aac", None), now=NOW) == no_better
+    # a lossless candidate with no bit depth is already known to be no better
+    assert U.candidate_refusal(basis, _candidate("peer", "flac", None), now=NOW) == no_better

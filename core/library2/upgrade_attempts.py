@@ -250,8 +250,9 @@ def candidate_refusal(basis: Optional[Dict[str, Any]], candidate: Any, *,
                       now: Optional[datetime] = None) -> Optional[str]:
     """Why this candidate cannot be an upgrade, or None when it may be tried.
 
-    Unknown is never a reason: a candidate whose quality cannot be told (a
-    lossy file with no bitrate listed) is left for the import to measure.
+    Unknown is never a reason: a candidate whose quality cannot be told is left
+    for the import to measure. A lossy file with no bitrate listed is the
+    exception only when even its best case could not beat the file.
     """
     if not basis:
         return None
@@ -264,20 +265,25 @@ def candidate_refusal(basis: Optional[Dict[str, Any]], candidate: Any, *,
     fmt = str(getattr(quality, "format", "") or "").lower()
     if quality is None or fmt in ("", "unknown"):
         return None
-    if fmt not in _LOSSLESS and not getattr(quality, "bitrate", None):
-        return None
+    lossy_unknown_bitrate = fmt not in _LOSSLESS and not getattr(quality, "bitrate", None)
+    ranked = quality
+    if lossy_unknown_bitrate:
+        from core.quality.model import AudioQuality
+        ranked = AudioQuality(format=fmt, bitrate=99999)
     try:
         from core.quality.model import is_small_lossy_gain, rank_candidate
-        rank = rank_candidate(quality, basis["targets"])[0] if basis["targets"] else 0
-        score = quality.tier_score()
+        rank = rank_candidate(ranked, basis["targets"])[0] if basis["targets"] else 0
+        score = ranked.tier_score()
         # the import refuses these too (decide_probed_upgrade): not downloaded
-        small = basis.get("quality") is not None and is_small_lossy_gain(basis["quality"], quality)
+        small = basis.get("quality") is not None and is_small_lossy_gain(basis["quality"], ranked)
     except Exception:  # noqa: BLE001 - cannot rank it: let the import decide
         return None
     if rank > basis["rank"] or (rank == basis["rank"] and score <= basis["score"]):
         return "no better than the file you have"
     if rank == basis["rank"] and small:
         return "hardly better than the file you have"
+    if lossy_unknown_bitrate:
+        return None
     return None
 
 
