@@ -94,6 +94,10 @@ class DiscogsWorker:
 
         logger.info(f"Discogs background worker initialized (authenticated: {self.client.is_authenticated()})")
 
+    def _init_client(self):
+        """Initialize or reinitialize the Discogs client from config"""
+        self.client = DiscogsClient()
+
     def start(self):
         """Start the background worker."""
         if self.running:
