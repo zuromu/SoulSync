@@ -165,6 +165,14 @@ class DiscogsWorker:
                     interruptible_sleep(self._stop_event, 2)
                     continue
 
+                # no discogs token: every call would come back 401 and mark
+                # each item not_found while nothing was actually searched
+                # (#3185). lastfm idles the same way through _lastfm_usable.
+                if not self._discogs_usable():
+                    self.current_item = None
+                    interruptible_sleep(self._stop_event, 30)
+                    continue
+
                 self.current_item = None
                 item = self._get_next_item()
 
@@ -188,6 +196,11 @@ class DiscogsWorker:
                 interruptible_sleep(self._stop_event, 5)
 
         logger.info("Discogs worker thread finished")
+
+    def _discogs_usable(self) -> bool:
+        """a token is set: the API answers 401 without one, so a worker that
+        ran anyway would only mark the whole library not_found"""
+        return bool(self.client and self.client.is_authenticated())
 
     def _get_next_item(self) -> Optional[Dict[str, Any]]:
         """Get next item to process from the Library-v2 catalogue.

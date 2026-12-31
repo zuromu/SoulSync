@@ -323,6 +323,31 @@ def test_album_search_rejects_mismatched_full_release_title(worker):
     assert worker.stats["matched"] == 0
 
 
+def test_a_worker_without_a_token_waits_instead_of_marking(worker):
+    """#3185: Discogs answers 401 without a token, so a worker that ran the
+    queue anyway would mark every artist and album not_found while nothing
+    was actually searched — the red "not found" chips in the report. It
+    idles like the Last.fm worker does through _lastfm_usable."""
+
+    class _TokenlessClient:
+        def is_authenticated(self):
+            return False
+
+        @staticmethod
+        def search_artists(name, limit=5):
+            return []  # what the real client returns when Discogs says 401
+
+    worker.client = _TokenlessClient()
+    assert not worker._discogs_usable()
+
+    class _TokenedClient:
+        def is_authenticated(self):
+            return True
+
+    worker.client = _TokenedClient()
+    assert worker._discogs_usable()
+
+
 # follow-up to #2297: the two sides spell the same artist differently
 @pytest.mark.parametrize("library, discogs, same", [
     ("Beyoncé", "Beyonce", True),

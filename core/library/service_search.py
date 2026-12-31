@@ -535,6 +535,16 @@ def _search_service(service, entity_type, query):
         if not lastfm_worker or not lastfm_worker.client:
             raise ValueError("Last.fm worker not initialized")
         client = lastfm_worker.client
+        # a search that couldn't run is not "no results" (#3185): say which
+        # of the two it was, the way the settings card does
+        from core.lastfm_client import lastfm_key_status
+        key_status = lastfm_key_status(client.api_key)
+        if not key_status['configured']:
+            raise ValueError(
+                "Last.fm isn't set up — add an API key in Settings > Connections")
+        if key_status['key_rejected']:
+            raise ValueError(
+                f"Last.fm refused the configured API key — {key_status['message']}")
         if entity_type == 'artist':
             result = client.search_artist(query)
             if result:
@@ -619,19 +629,29 @@ def _search_service(service, entity_type, query):
         if not discogs_worker or not discogs_worker.client:
             raise ValueError("Discogs worker not initialized")
         client = discogs_worker.client
+        # Discogs answers 401 without a token, so searching anyway could only
+        # come back empty and read as "the artist isn't there" (#3185)
+        if not client.is_authenticated():
+            raise ValueError(
+                "Discogs isn't set up — add a personal access token in Settings > Connections")
+        results = []
         if entity_type == 'artist':
             items = client.search_artists(query, limit=8)
-            return [{'id': str(a.id), 'name': a.name, 'image': a.image_url,
-                     'extra': ', '.join(a.genres[:3]) if a.genres else ''} for a in items]
+            results = [{'id': str(a.id), 'name': a.name, 'image': a.image_url,
+                        'extra': ', '.join(a.genres[:3]) if a.genres else ''} for a in items]
         elif entity_type == 'album':
             items = client.search_albums(query, limit=8)
-            return [{'id': str(a.id), 'name': a.name, 'image': a.image_url,
-                     'extra': f"{', '.join(a.artists)} · {a.release_date or ''}"} for a in items]
+            results = [{'id': str(a.id), 'name': a.name, 'image': a.image_url,
+                        'extra': f"{', '.join(a.artists)} · {a.release_date or ''}"} for a in items]
         elif entity_type == 'track':
             items = client.search_tracks(query, limit=8)
-            return [{'id': str(t.id), 'name': t.name, 'image': t.image_url,
-                     'extra': f"{', '.join(t.artists)} · {t.album or ''}"} for t in items]
-        return []
+            results = [{'id': str(t.id), 'name': t.name, 'image': t.image_url,
+                        'extra': f"{', '.join(t.artists)} · {t.album or ''}"} for t in items]
+        # a token Discogs refused is also not "no results"
+        if not results and getattr(client, 'last_api_error', None) in (401, 403):
+            raise ValueError(
+                "Discogs refused the configured token — check it in Settings > Connections")
+        return results
 
     elif service == 'audiodb':
         if not audiodb_worker or not audiodb_worker.client:

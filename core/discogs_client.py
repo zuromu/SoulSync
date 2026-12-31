@@ -518,6 +518,11 @@ class DiscogsClient:
         })
         guard_session(self.session, 'discogs')
 
+        # Status of the last API call when it wasn't a 200: the enrichment
+        # worker and the match window read it to tell a search that couldn't
+        # run from one that ran and found nothing (#3185).
+        self.last_api_error = None
+
         # Load token from config or parameter
         self.token = token
         if not self.token:
@@ -539,7 +544,10 @@ class DiscogsClient:
         return bool(self.token)
 
     def is_configured(self) -> bool:
-        return True  # Works without auth
+        # The API answers 401 "You must authenticate to access this
+        # resource" without a token, so "works without auth" stopped being
+        # true — a tokenless search can only ever come back empty (#3185).
+        return bool(self.token)
 
     @staticmethod
     def _normalize_name(name: str) -> str:
@@ -561,15 +569,19 @@ class DiscogsClient:
 
             if resp.status_code == 429:
                 logger.warning("Discogs rate limit hit")
+                self.last_api_error = 429
                 time.sleep(30)
                 return None
 
             if resp.status_code != 200:
+                self.last_api_error = resp.status_code
                 logger.debug(f"Discogs API {endpoint} returned {resp.status_code}")
                 return None
 
+            self.last_api_error = None
             return resp.json()
         except Exception as e:
+            self.last_api_error = None
             logger.error(f"Discogs API error ({endpoint}): {e}")
             return None
 
