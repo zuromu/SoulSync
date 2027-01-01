@@ -247,6 +247,31 @@ def _reject(reason: str, bad_release: bool = False) -> dict:
     return {"action": "reject", "reason": reason, "manual": True, "bad_release": bad_release}
 
 
+def _episode_title_matches(name: str, episode_title: str | None, *, season: Any = None, episode: Any = None,
+                            release_confirmed: bool = False) -> bool:
+    """True when ``name`` is this episode's own title tag, not another show.
+
+    A file's title tag can be the episode's name with its number beside it
+    (sometimes translated). That is the same episode, not a different show."""
+    from core.video.release_parse import titles_match
+    if episode_title:
+        if titles_match(name, [episode_title]):
+            return True
+        # "S05E01 - Episode Name": the SxxExx sits before the title, so
+        # extract_title keeps it and the plain comparison misses.
+        cleaned = re.sub(r"\bS\d{1,3}[\s.]?E\d{1,4}(?:[-.\s]?E\d{1,4})*\b", " ", str(name), flags=re.I)
+        if cleaned != str(name) and titles_match(cleaned, [episode_title]):
+            return True
+    # a tag that names this exact episode number is episode metadata, not a
+    # different show (the release name already confirmed the show)
+    if release_confirmed and season is not None and episode is not None:
+        p = parse_release(name)
+        if (p.get("season") == season and p.get("episode") == episode
+                and not p.get("dash_episode")):
+            return True
+    return False
+
+
 def _names_other_title(dl: dict, name: str, probe: dict | None, want_titles: Any) -> str | None:
     """the title a download names when it is not the one wanted, or None.
 
@@ -256,21 +281,29 @@ def _names_other_title(dl: dict, name: str, probe: dict | None, want_titles: Any
     name, the file's own name and the title tag inside the file. a file name
     or tag only counts when it carries SxxExx or a year beside the title, so
     'ep01.mkv' or a tag of 'Pilot' never refuse a good file."""
+    ctx = _ctx(dl)
     titles = want_titles
     if not titles:
-        titles = _search_ctx(dl).get("titles")
+        titles = ctx.get("titles")
     if not titles:
         return None
     from core.video.release_parse import extract_title, title_region_year, titles_match
-    year = _ctx(dl).get("year")
-    names = [dl.get("release_title")]
+    year = ctx.get("year")
+    ep_title = ctx.get("episode_title")
+    release = dl.get("release_title")
+    if release and not titles_match(release, titles, year):
+        return extract_title(release) or str(release)
+    release_confirmed = bool(release)
     for extra in (name, (probe or {}).get("container_title")):
         p = parse_release(extra) if extra else {}
-        if p.get("season") is not None or title_region_year(extra):
-            names.append(extra)
-    for n in names:
-        if n and not titles_match(n, titles, year):
-            return extract_title(n) or str(n)
+        if not (p.get("season") is not None or title_region_year(extra)):
+            continue
+        if titles_match(extra, titles, year):
+            continue
+        if _episode_title_matches(extra, ep_title, season=ctx.get("season"), episode=ctx.get("episode"),
+                                  release_confirmed=release_confirmed):
+            continue
+        return extract_title(extra) or str(extra)
     return None
 
 
