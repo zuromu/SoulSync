@@ -323,18 +323,30 @@ def _collect_source_ids(metadata: dict, cfg) -> dict:
     return source_ids
 
 
-def _cached_mb_artist(mb_service, artist_name: str) -> Optional[Dict[str, Any]]:
-    """L4: ``match_artist`` result cached by normalized artist name. One
-    album's tracks all resolve the same artist — the network is hit once,
-    not once per track. Only successful results are cached."""
-    key = str(artist_name or "").strip().lower()
-    if not key:
+def _cached_mb_artist(mb_service, artist_name: str, album: str = "") -> Optional[Dict[str, Any]]:
+    """L4: ``match_artist`` result cached by normalized artist name and album.
+    One album's tracks all resolve the same artist — the network is hit once,
+    not once per track. Only successful results are cached.
+
+    The album says which of several same-named artists is meant, as the
+    import's artist facts already ask (core/imports/artist_facts.py): with
+    the name alone the best-scored namesake was taken, and its id went into
+    the file and from there onto the library artist."""
+    name = str(artist_name or "").strip().lower()
+    if not name:
         return None
+    album = str(album or "").strip()
+    key = f"{name}\x00{album.casefold()}" if album else name
     with mb_artist_cache_lock:
         cached = _bounded_cache_get(mb_artist_cache, key)
         if cached is not None:
             return cached
-    result = _call_source_lookup("MusicBrainz artist", mb_service.match_artist, artist_name)
+    if album:
+        result = _call_source_lookup(
+            "MusicBrainz artist", mb_service.match_artist, artist_name, owned_titles=[album]
+        )
+    else:
+        result = _call_source_lookup("MusicBrainz artist", mb_service.match_artist, artist_name)
     if result:
         with mb_artist_cache_lock:
             _bounded_cache_set(mb_artist_cache, key, result, _MB_ARTIST_CACHE_MAX_ENTRIES)
@@ -496,8 +508,9 @@ def _resolve_mb_artist_named(mb_service, metadata: dict, artist_name: str) -> tu
     first of the lookup names MusicBrainz has. ``(None, first name)`` when it
     has none of them."""
     names = _mb_artist_lookup_names(metadata, artist_name)
+    album = str(metadata.get("album") or "").strip()
     for name in names:
-        result = _cached_mb_artist(mb_service, name)
+        result = _cached_mb_artist(mb_service, name, album)
         if result and result.get("mbid"):
             return result, name
     return None, (names[0] if names else artist_name)
